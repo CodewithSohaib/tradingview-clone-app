@@ -46,11 +46,13 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"
 srv = None
-for port in range(cfg["port"], cfg["port"] + 8):
+# Phones remember the port, so a restart waits a moment for the one it had.
+for port in [cfg.get("again")] * 10 + list(range(cfg["port"], cfg["port"] + 8)):
+    if not port: continue
     try:
         srv = Server(("", port), Door); break
     except OSError:
-        pass
+        if port == cfg.get("again"): time.sleep(0.2)
 if srv is None:
     say({"id": 0, "error": "port"}); sys.exit(5)
 def found():

@@ -413,6 +413,8 @@ suites.link = async (b) => {
 };
 suites.away = async (b) => {
   const pc = await desktop(b, { grant: 'granted' }); let p, code, at;
+  // Another program holds the usual port when the PC's side starts, and lets go of it later.
+  const plug = require('node:net').createServer().on('error', () => {}).listen(4180, '0.0.0.0');
   try {
     ({ p, code, at } = await pcAndPhone(b, pc)); await p.evaluate(async ([code, at]) => { const { keyOf } = await import('/js/link.js'); assay.joinPc({ host: '127.0.0.1', port: at.port, name: at.name, key: await keyOf(code) }); await assay.useSource('pc'); assay.book('GOLD').items.push({ id: 'ph1', type: 'hline', pts: [{ t: 1.79e9, p: 4300 }], color: 'blue', width: 2, dash: false }); assay.book('GOLD').commit(); }, [code, at]); await live(p, 'pc'); await p.evaluate(() => { assay.alerts.quick('GOLD', Number((assay.active.price().price * 1.01).toFixed(2))); }); await pc.waitForFunction(() => assay.alerts.list.length === 1, null, { timeout: 8000 });
     // Away from home: Yahoo takes over, the alert stays with the PC, and the PC is found again by itself.
@@ -420,7 +422,10 @@ suites.away = async (b) => {
     // The PC moved to another address: the phone calls out, tries its code there, and remembers the new place.
     await p.evaluate((at) => { window.__found = [{ host: '127.0.0.1', port: 9, name: 'Another PC' }, { host: '127.0.0.1', port: at.port, name: at.name }]; assay.link.pc.port = 1; }, at); await p.waitForFunction((n) => assay.link.pc.port === n && assay.link.up && assay.mkt.feed.id === 'pc' && !assay.mkt.error, at.port, { timeout: 20000 }); assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('assay:pc')).port), at.port);
     // The phone's own alert keeps following Yahoo's prices, not the PC's. A new code locks the phone out.
-    assert.equal(await p.evaluate(() => assay.alerts.m !== assay.mkt && assay.alerts.m.feed.id), 'yahoo'); await pc.evaluate(() => assay.host.newCode()); await p.waitForFunction(() => /has a new code/.test(document.getElementById('toasts').textContent), null, { timeout: 25000 }); assert.equal(await source(p), 'yahoo');
+    assert.equal(await p.evaluate(() => assay.alerts.m !== assay.mkt && assay.alerts.m.feed.id), 'yahoo'); plug.close(); const told = () => p.waitForFunction(() => /has a new code/.test(document.getElementById('toasts').textContent), null, { timeout: 30000 }); await pc.evaluate(() => assay.host.newCode()); assert.equal(await pc.evaluate(() => assay.host.where.port), at.port, 'the PC keeps its port, which the phone remembers'); await told(); assert.equal(await source(p), 'yahoo');
+    // Connected again, and now the PC comes back with a new code at another port: the phone finds it by its name and says the same.
+    const join = async () => { const c = await pc.evaluate(() => assay.host.own.code), w = await pc.evaluate(() => assay.host.where); await p.evaluate(async ([c, w]) => { document.getElementById('toasts').replaceChildren(); const { keyOf } = await import('/js/link.js'); assay.forgetPc(); assay.joinPc({ host: '127.0.0.1', port: w.port, name: w.name, key: await keyOf(c) }); await assay.useSource('pc'); }, [c, w]); await live(p, 'pc'); }; await join();
+    await pc.evaluate((port) => { assay.host.own.port = port; return assay.host.newCode(); }, at.port + 9); const moved = await pc.evaluate(() => assay.host.where); assert.equal(moved.port, at.port + 9); await p.evaluate((w) => { window.__found = [{ host: '127.0.0.1', port: w.port, name: w.name }]; }, moved); await told(); assert.equal(await p.evaluate(() => assay.link.pc.port), moved.port); assert.equal(await source(p), 'yahoo');
     // Forgetting the PC leaves the drawings where they are.
     await p.evaluate(() => { assay.forgetPc(); }); assert.equal(await p.evaluate(() => assay.book('GOLD').items.map((d) => d.id).join()), 'ph1'); assert.equal(await p.evaluate(() => localStorage.getItem('assay:pc')), null); p.errors = p.errors.filter((x) => !/403/.test(x)); calm(p); calm(pc);
   } finally { await p?.stop(); await pc.stop(); }

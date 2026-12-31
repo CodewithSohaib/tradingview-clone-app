@@ -32,11 +32,11 @@ export class PhoneHost extends Emitter {
     this.keep({ on: true, code: this.own.code || letters(8) }); this.set('starting');
     try {
       const key = await keyOf(this.own.code), p = await runPython((cmd, args) => platform.desktop.childProcess.spawn(cmd, args), DOOR, {
-        first: { key, port: PORT }, say: SAY, stopped: 'The link for the phone stopped.', line: (m) => this.heard(m),
+        first: { key, port: PORT, again: this.own.port || null }, say: SAY, stopped: 'The link for the phone stopped.', line: (m) => this.heard(m),
         closed: (e) => { this.proc = null; this.set('off', e); if (this.own.on) setTimeout(() => this.own.on && this.start().catch(() => {}), 15000); },
       });
       if (!this.own.on) { p.stop(); return; }
-      this.proc = p; this.where = p.hello; this.set('on');
+      this.proc = p; this.where = p.hello; this.keep({ port: p.hello.port }); this.set('on');
     } catch (e) { this.set('off', e); throw e; }
   }
   stop() { this.keep({ on: false }); this.proc?.stop(); this.proc = null; this.phones.clear(); this.follows.clear(); mkt.want('phone', []); mkt.eager = false; this.set('off'); }

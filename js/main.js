@@ -336,12 +336,13 @@ class App extends Emitter {
   forgetPc() { store.disconnect(); this.link = null; try { localStorage.removeItem('assay:pc'); } catch { /* storage is off */ } if (this.prefs.source === 'pc') this.useSource('yahoo'); this.alerts.refresh(); this.levels(); }
   // The router may have given the PC a new address: call out, and see who knows our code.
   async seekPc(k) {
+    let at = null;
     for (const x of await platform.phone.find()) {
       if (x.host === k.pc.host && x.port === k.pc.port) continue;
-      try { await new PcLink(k.net, { ...k.pc, host: x.host, port: x.port }).hi(3); } catch { continue; }
-      k.pc.host = x.host; k.pc.port = x.port; this.keepPc(k.pc); this.mindAt = 0;
-      return;
+      // One that has this PC's name but refuses the code will do if none takes it: asked again there, it says why.
+      try { await new PcLink(k.net, { ...k.pc, host: x.host, port: x.port }).hi(3); at = x; break; } catch (e) { if (e.code === 'code' && x.name === k.pc.name) at = at || x; }
     }
+    if (at) { k.pc.host = at.host; k.pc.port = at.port; this.keepPc(k.pc); this.mindAt = 0; }
   }
   // Keeps up with the PC. Out of its reach the phone shows Yahoo's prices and keeps looking for it.
   async mindPc() {
