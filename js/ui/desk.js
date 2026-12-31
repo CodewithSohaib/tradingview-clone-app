@@ -1,5 +1,5 @@
 // The parts around the charts: market strips, the readout, the tool console.
-import { h, fmt, fmtPct, fmtSigned, span, now, tfSec, tfName, two, MONTHS } from '../util.js';
+import { h, fmt, fmtPct, fmtSigned, span, now, tfSec, tfName, two, touch, MONTHS } from '../util.js';
 import { mkt } from '../market.js';
 import { market as find } from '../catalog.js';
 import { TOOLS, TOOL_GROUPS, toolsIn } from '../chart/draw.js';
@@ -42,7 +42,7 @@ export class Strips {
       h('button', { type: 'button', class: `icon edit ${this.editing ? 'on' : ''}`, title: this.editing ? 'Done' : 'Edit the list', 'aria-label': this.editing ? 'Done' : 'Edit the list', onclick: () => { this.editing = !this.editing; this.draw(); } }, icon(this.editing ? 'check' : 'edit')),
       h('button', { type: 'button', class: 'icon', title: 'Add a market', 'aria-label': 'Add a market', onclick: () => this.app.search('strip') }, icon('plus'))), this.list);
     this.rows.clear();
-    for (const id of this.ids) { const r = this.row(id); this.rows.set(id, r); this.list.append(r); this.patch(mkt.quotes.get(id) || { id }); if (mkt.feed.id === 'mt5' && mkt.info(id).detail === 'not at your broker') { r.missing = true; r.querySelector('.name').textContent = 'Not at your broker'; } }
+    for (const id of this.ids) { const r = this.row(id); this.rows.set(id, r); this.list.append(r); this.patch(mkt.quotes.get(id) || { id }); if (mkt.from === 'mt5' && mkt.info(id).detail === 'not at your broker') { r.missing = true; r.querySelector('.name').textContent = 'Not at your broker'; } }
     if (!this.ids.length) this.list.append(h('p', { class: 'empty' }, h('b', null, 'No markets here'), 'Add one with the plus button.'));
     mkt.want('strips', this.ids);
     this.mark();
@@ -63,6 +63,7 @@ export class Strips {
       { label: 'Open in this chart', icon: 'candles', action: () => this.app.active.setMarket(id) },
       { label: 'Compare on this chart', icon: 'compare', action: () => this.app.active.setCompare(id) },
       { label: 'New alert', icon: 'bell', action: () => this.app.alerts.create({ market: id }) }, '-',
+      touch && this.ids.indexOf(id) > 0 ? { label: 'Move to the front', icon: 'stepb', action: () => this.reorder(id, 0) } : null,
       { label: 'Remove from the list', icon: 'close', action: () => this.remove(id) },
     ]);
   }
@@ -113,9 +114,11 @@ export class Readout {
     const q = mkt.quotes.get(c.state.market), left = c.chart.countdown(), t = now();
     let a = '', b = '';
     const old = mkt.feed.live ? mkt.lag(c.state.market) : null;
-    if (!mkt.feed.live && !c.replay) { const d = new Date((mkt.feed.savedAt || 0) * 1000); a = mkt.feed.id === 'sample' ? 'Made-up price' : 'Not live'; b = mkt.feed.id === 'sample' ? 'Test data, not the real market' : mkt.feed.savedAt ? `Real price, saved ${d.getDate()} ${MONTHS[d.getMonth()]} at ${two(d.getHours())}:${two(d.getMinutes())}` : ''; } else if (c.replay) { a = 'Replay'; b = 'Live prices are paused here'; } else if (q?.open === false) { a = 'Market closed'; b = q.time ? `Last price ${span(t - q.time)} ago` : ''; } else if (old > 180) { a = `${span(old)} old`; b = `${mkt.feed.name} is late with this price`; } else if (left) { a = left; b = `until this ${c.state.tf} bar closes`; } else if (q?.time) { a = ''; b = `Last price ${span(t - q.time)} ago`; }
+    if (!mkt.feed.live && !c.replay) { const d = new Date((mkt.feed.savedAt || 0) * 1000); a = mkt.from === 'sample' ? 'Made-up price' : mkt.from === 'wait' ? 'Connecting' : 'Not live'; b = mkt.from === 'sample' ? 'Test data, not the real market' : mkt.feed.savedAt ? `Real price, saved ${d.getDate()} ${MONTHS[d.getMonth()]} at ${two(d.getHours())}:${two(d.getMinutes())}` : ''; } else if (c.replay) { a = 'Replay'; b = 'Live prices are paused here'; } else if (q?.open === false) { a = 'Market closed'; b = q.time ? `Last price ${span(t - q.time)} ago` : ''; } else if (old > 180) { a = `${span(old)} old`; b = `${mkt.feed.name} is late with this price`; } else if (left) { a = left; b = `until this ${c.state.tf} bar closes`; } else if (q?.time) { a = ''; b = `Last price ${span(t - q.time)} ago`; }
     const k = a + b;
-    this.clock.classList.toggle('fake', !mkt.feed.live);
+    // An old price must never pass for a live one, so a narrow window keeps this line too.
+    const fake = !mkt.feed.live && mkt.from !== 'wait';
+    this.clock.classList.toggle('fake', fake); this.clock.classList.toggle('say', fake || (!c.replay && (q?.open === false || old > 180)));
     if (k !== this.key) { this.key = k; this.clock.replaceChildren(a ? h('b', null, a) : '', b); }
   }
 }
@@ -148,7 +151,7 @@ export class Console {
       ...[['lin', 'Normal'], ['log', 'Logarithmic'], ['pct', 'Percent']].map(([id, name]) => ({ label: name, on: (s.scale || 'lin') === id, action: () => c.setScale(id) }))]));
     const act = h('div', { class: 'group' }, type,
       h('button', { type: 'button', class: 'btn quiet', title: 'Add a study or script (/)', onclick: () => app.studies() }, icon('study'), 'Studies'),
-      btn('compare', 'Compare with another market', () => app.search('compare')), btn('bell', 'New alert', () => app.alerts.create()), btn('replay', 'Replay: pick a bar to start from', () => { if (c.replay || c.chart.pick) c.exitReplay(); else { c.pickReplay(); toast('Click the bar to start from.'); } this.draw(); }, Boolean(c.replay || c.chart.pick)));
+      btn('compare', 'Compare with another market', () => app.search('compare')), btn('bell', 'New alert', () => app.alerts.create()), btn('replay', 'Replay: pick a bar to start from', () => { if (c.replay || c.chart.pick) c.exitReplay(); else { c.pickReplay(); toast(`${touch ? 'Tap' : 'Click'} the bar to start from.`); } this.draw(); }, Boolean(c.replay || c.chart.pick)));
     const tools = h('div', { class: 'group', role: 'group', 'aria-label': 'Drawing tools' }, btn('cursor', 'Select and move', () => app.pickTool(null), !L.tool), TOOL_GROUPS.map((g) => {
       const all = toolsIn(g), cur = all.includes(L.tool) ? L.tool : this.last[g.id] || all[0], on = all.includes(L.tool);
       const main = btn(toolIcon(cur, g.id), TOOLS[cur].name + (TOOLS[cur].key ? ` (Alt+${TOOLS[cur].key})` : ''), () => app.pickTool(on ? null : cur), on);
@@ -162,8 +165,14 @@ export class Console {
       ...Object.entries(LAYOUTS).map(([id, l]) => ({ label: l.name, icon: layoutIcon(l.cells), on: id === lay.layout, action: () => app.setLayout(id) })), '-', { caption: 'Keep the charts in step' },
       ...[['cross', 'Crosshair'], ['market', 'Market'], ['tf', 'Timeframe']].map(([k, n]) => ({ label: n, on: lay.sync[k], action: () => { lay.sync[k] = !lay.sync[k]; if (k !== 'cross' && lay.sync[k]) app.spread(k); app.save(); } }))])),
     btn('list', 'Drawings and studies on this chart', () => app.togglePanel('objects'), app.panelId === 'objects'), btn('camera', 'Picture of this chart', (e) => menu(e.currentTarget, [{ label: 'Save as an image', icon: 'download', action: () => app.snapshot('save') }, { label: 'Copy the image', icon: 'copy', action: () => app.snapshot('copy') }, '-', { label: 'Show the numbers as a table', icon: 'table', action: () => app.dataTable() }, { label: 'Save the numbers (CSV)', icon: 'download', action: () => app.saveCsv() }])));
-    const keep = this.el.scrollLeft;
+    const keep = [this.el, ...this.el.children].map((x) => x.scrollLeft);
     this.el.replaceChildren(h('div', { class: 'line' }, tfs, sep(), act), h('div', { class: 'line' }, tools, sep(), help, h('span', { class: 'grow' }), end));
-    this.el.scrollLeft = keep;
+    [this.el, ...this.el.children].forEach((x, i) => {
+      if (keep[i]) x.scrollLeft = keep[i];
+      // A faded edge says there is more to the side.
+      const more = () => x.classList.toggle('more', x.scrollWidth - x.scrollLeft - x.clientWidth > 6);
+      if (!x.watched) { x.watched = new ResizeObserver(more); x.watched.observe(x); x.addEventListener('scroll', more, { passive: true }); }
+      more();
+    });
   }
 }

@@ -1,14 +1,20 @@
 // One place that talks to the price feed. Charts, strips, alerts and the screener
 // all share the same series, so a market is only downloaded once.
 import { Emitter, now, tfSec, everySecond, pool } from './util.js';
-import { emptyBars, merge, prepend, push, aggregate, sourceTf, lastOf } from './bars.js';
+import { emptyBars, merge, overlay, prepend, push, aggregate, sourceTf, lastOf } from './bars.js';
 import { market as find } from './catalog.js';
 import { savedFeed } from './feed/saved.js';
+import { platform } from './platform.js';
 
-class Market extends Emitter {
-  constructor() {
+// Stands in until the first real source is known.
+const waitFeed = () => { const never = () => new Promise(() => {}); return { id: 'wait', name: 'Connecting', live: false, seconds: false, pollBars: () => Infinity, pollQuotes: Infinity, info: (m) => ({ roll: m.roll, digits: m.digits, detail: '', volume: true }), history: never, older: never, latest: never, quotes: never }; };
+
+export class Market extends Emitter {
+  constructor(feed) {
     super();
-    this.feed = savedFeed();
+    this.feed = feed;
+    // Quiet: the phone app is closed. Nothing runs but the checks the alerts need.
+    this.quiet = false; this.later = new Set(); this.eager = false;
     this.series = new Map();
     this.quotes = new Map();
     this.wanted = new Map();
@@ -19,7 +25,7 @@ class Market extends Emitter {
   }
 
   setFeed(feed) {
-    this.feed = feed;
+    this.feed = feed; this.run = pool(4);
     feed.again = () => { if (this.feed === feed) this.quotesAt = 0; };
     this.hold = 0; this.backoff = 0; this.error = null; this.okAt = 0; this.quotesAt = 0; this.quotesBusy = false;
     this.quotes.clear();
@@ -31,6 +37,9 @@ class Market extends Emitter {
     this.emit('status');
   }
 
+  // The kind of source behind the prices, also when they come by way of the PC.
+  get from() { return this.feed.source || this.feed.id; }
+
   info(id) {
     const m = find(id);
     return { ...m, ...this.feed.info(m) };
@@ -40,7 +49,7 @@ class Market extends Emitter {
     const base = sourceTf(tf), key = `${id}|${base}`;
     let s = this.series.get(key);
     if (!s) {
-      s = { key, id, base, m: find(id), bars: emptyBars(), state: 'new', promise: null, polledAt: 0, busy: false, ended: false, olderBusy: false, watchers: new Set(), usedAt: 0 };
+      s = { key, id, base, m: find(id), bars: emptyBars(), state: 'new', promise: null, polledAt: 0, goodAt: 0, failedAt: 0, busy: false, ended: false, olderBusy: false, watchers: new Set(), usedAt: 0 };
       this.series.set(key, s);
       if (this.series.size > 140) this.trim();
     }
@@ -63,13 +72,13 @@ class Market extends Emitter {
     s.promise = this.run(() => feed.history(s.m, s.base), urgent).then((bars) => {
       if (feed !== this.feed) return s;
       if (!bars.t.length) throw Object.assign(new Error('No bars for this market on this timeframe.'), { code: 'nodata' });
-      if (fresh || !s.bars.t.length) s.bars = bars; else merge(s.bars, bars);
-      s.state = 'ready'; s.error = null; s.polledAt = now();
+      if (fresh || !s.bars.t.length) s.bars = bars; else overlay(s.bars, bars);
+      s.state = 'ready'; s.error = null; s.polledAt = s.goodAt = now();
       this.good();
       this.touch(s);
       return s;
     }).catch((e) => {
-      if (feed === this.feed) { s.state = fresh ? 'error' : 'ready'; s.error = e; this.bad(e); }
+      if (feed === this.feed) { s.state = fresh ? 'error' : 'ready'; s.error = e; s.failedAt = now(); this.bad(e); }
       throw e;
     }).finally(() => { s.promise = null; });
     return s.promise;
@@ -83,12 +92,13 @@ class Market extends Emitter {
   async bars(id, tf, opts) { const s = await this.load(id, tf, opts); return this.view(s, tf); }
 
   // cb({ type: 'load' | 'update' | 'older' | 'error' | 'loading', bars, added, error })
-  watch(id, tf, cb) {
-    const w = { id, tf, cb, off: false };
+  watch(id, tf, cb, who = '') {
+    const w = { id, tf, cb, who, off: false };
     this.attach(w);
     return () => { w.off = true; w.series?.watchers.delete(w); };
   }
   attach(w) {
+    if (this.quiet && w.who !== 'alerts') { this.later.add(w); w.cb({ type: 'loading' }); return; }
     const s = this.entry(w.id, w.tf);
     w.series = s;
     s.watchers.add(w);
@@ -103,10 +113,12 @@ class Market extends Emitter {
     for (const w of s.watchers) if (!w.off) w.cb({ type, bars: this.view(s, w.tf), added });
   }
   retry(id, tf) {
-    const s = this.entry(id, tf);
-    if (s.state === 'error') s.state = 'new';
     this.hold = 0;
-    this.load(id, tf, { urgent: true }).then(() => this.tell(s, 'load'), () => {});
+    this.again(this.entry(id, tf));
+  }
+  again(s) {
+    if (s.state === 'error') s.state = 'new';
+    return this.load(s.id, s.base, { urgent: true }).then(() => this.tell(s, 'load'), (error) => { for (const w of s.watchers) if (!w.off) w.cb({ type: 'error', error }); });
   }
 
   async older(id, tf) {
@@ -130,12 +142,12 @@ class Market extends Emitter {
   // ---------- quotes ----------
   want(who, ids) {
     this.wanted.set(who, [...ids]);
-    if (![...ids].some((x) => !this.quotes.has(x))) return;
+    if (this.quiet || ![...ids].some((x) => !this.quotes.has(x))) return;
     // Something new to show: ask right away instead of at the next turn.
     clearTimeout(this.soon);
     this.soon = setTimeout(() => { if (now() >= this.hold && !this.quotesBusy) this.pollQuotes(); else this.quotesAt = 0; }, 40);
   }
-  wantedIds() { return [...new Set([...this.wanted.values()].flat())]; }
+  wantedIds() { return [...new Set(this.quiet ? this.wanted.get('alerts') || [] : [...this.wanted.values()].flat())]; }
   setQuote(q) {
     const old = this.quotes.get(q.id);
     const x = { ...old, ...q };
@@ -168,12 +180,14 @@ class Market extends Emitter {
 
   // ---------- polling ----------
   tick() {
+    if (this.quiet) return;
     const t = now();
     if (t < this.hold) { this.emit('clock', t); return; }
-    const slow = document.visibilityState === 'hidden' && this.feed.live ? 3 : 1;
+    const slow = document.visibilityState === 'hidden' && this.feed.live && !this.eager ? 3 : 1;
     for (const s of this.series.values()) {
-      if (!s.watchers.size || s.state !== 'ready' || s.busy || t - s.polledAt < this.feed.pollBars(s.base, s.m) * slow) continue;
-      this.poll(s);
+      if (!s.watchers.size || s.busy) continue;
+      if (s.state === 'error' && s.error?.code !== 'nodata' && t - s.failedAt > 10) this.again(s);
+      if (s.state === 'ready' && t - s.polledAt >= this.feed.pollBars(s.base, s.m) * slow) this.poll(s);
     }
     if (!this.quotesBusy && t - this.quotesAt >= this.feed.pollQuotes * slow) this.pollQuotes();
     this.emit('clock', t);
@@ -182,9 +196,12 @@ class Market extends Emitter {
     const feed = this.feed;
     s.busy = true; s.polledAt = now();
     try {
-      const add = await this.run(() => feed.latest(s.m, s.base));
+      // After a long sleep the last few bars would leave a hole, so the whole run is read again.
+      const long = now() - s.goodAt > (feed.reach?.(s.base) ?? Infinity);
+      const add = await this.run(() => (long ? feed.history(s.m, s.base) : feed.latest(s.m, s.base)));
       if (feed !== this.feed) return;
-      const added = merge(s.bars, add);
+      const added = (long ? overlay : merge)(s.bars, add);
+      s.goodAt = now();
       this.good();
       this.touch(s);
       this.tell(s, 'update', added);
@@ -204,6 +221,18 @@ class Market extends Emitter {
     } catch (e) { if (feed === this.feed) this.bad(e); } finally { this.quotesBusy = false; }
   }
 
+  // One round for the alerts alone: their quotes, and bars where a new one is due.
+  async pulse() {
+    if (now() < this.hold) return;
+    const mine = [...this.series.values()].filter((s) => !s.busy && [...s.watchers].some((w) => w.who === 'alerts' && !w.off)), due = (s) => now() >= (s.bars.t.at(-1) ?? 0) + tfSec(s.base);
+    await Promise.allSettled([this.quotesBusy ? null : this.pollQuotes(), ...mine.map((s) => (s.state === 'ready' ? due(s) && this.poll(s) : s.promise || this.again(s)))]);
+  }
+  wake() {
+    this.quiet = false; this.hold = 0; this.backoff = 0; this.quotesAt = 0;
+    const list = [...this.later]; this.later.clear();
+    for (const w of list) if (!w.off) this.attach(w);
+  }
+
   // ---------- status ----------
   good() {
     this.okAt = now(); this.backoff = 0;
@@ -211,8 +240,8 @@ class Market extends Emitter {
   }
   bad(e) {
     if (e.code === 'nodata') return;
-    this.backoff = Math.min(600, this.backoff ? this.backoff * 2 : e.code === 'busy' ? 45 : 10);
-    this.hold = now() + this.backoff;
+    // Requests that fail together count once, and a lost connection is tried again soon.
+    if (now() >= this.hold) { this.backoff = e.code === 'busy' ? Math.min(600, Math.max(45, this.backoff * 2)) : Math.min(60, Math.max(5, this.backoff * 2)); this.hold = now() + this.backoff; }
     this.error = e;
     this.emit('status');
   }
@@ -225,4 +254,4 @@ class Market extends Emitter {
     return Math.max(0, ages[Math.floor(ages.length / 2)]);
   }
 }
-export const mkt = new Market();
+export const mkt = new Market(platform.phone ? waitFeed() : savedFeed());

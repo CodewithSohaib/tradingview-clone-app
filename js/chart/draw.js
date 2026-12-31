@@ -131,16 +131,18 @@ export class DrawLayer {
   }
   paintHandles(g, d) {
     if (d.type === 'measure') return;
-    for (const h of this.handles(d)) { g.beginPath(); g.rect(h.x - 4.5, h.y - 4.5, 9, 9); g.fillStyle = color('plate'); g.fill(); g.strokeStyle = color(d.locked ? 'muted' : 'ink'); g.lineWidth = 2; g.stroke(); }
+    const r = this.chart.finger ? 7 : 4.5;
+    for (const h of this.handles(d)) { g.beginPath(); g.rect(h.x - r, h.y - r, 2 * r, 2 * r); g.fillStyle = color('plate'); g.fill(); g.strokeStyle = color(d.locked ? 'muted' : 'ink'); g.lineWidth = 2; g.stroke(); }
   }
 
   // ---------- finding things ----------
   hits(d, x, y) {
+    const reach = this.chart.finger ? 16 : 7;
     for (const s of this.shapes(d)) {
-      if (s.k === 'seg' && near(x, y, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }) < 7) return true;
+      if (s.k === 'seg' && near(x, y, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }) < reach) return true;
       if (s.k === 'poly') {
-        for (let i = 1; i < s.pts.length; i++) if ((s.stroke || s.solid) && near(x, y, s.pts[i - 1], s.pts[i]) < 7) return true;
-        if (s.close && s.stroke && near(x, y, s.pts.at(-1), s.pts[0]) < 7) return true;
+        for (let i = 1; i < s.pts.length; i++) if ((s.stroke || s.solid) && near(x, y, s.pts[i - 1], s.pts[i]) < reach) return true;
+        if (s.close && s.stroke && near(x, y, s.pts.at(-1), s.pts[0]) < reach) return true;
         if ((s.strong || (s.fill && s.stroke && d.fill > 0.02)) && inside(x, y, s.pts)) return true;
       }
       if (s.k === 'rows' && x > s.x0 && x < s.x0 + s.wide && y < this.chart.yOf(s.f.lo) && y > this.chart.yOf(s.f.hi)) return true;
@@ -149,7 +151,11 @@ export class DrawLayer {
     return false;
   }
   at(x, y) { if (!this.visible) return null; for (let i = this.items.length - 1; i >= 0; i--) if (!this.items[i].hidden && this.hits(this.items[i], x, y)) return this.items[i]; return null; }
-  handleAt(x, y) { const d = this.current; return d && !d.locked && !d.hidden && this.visible ? this.handles(d).find((h) => Math.hypot(h.x - x, h.y - y) < 10) : null; }
+  handleAt(x, y) { const d = this.current; return d && !d.locked && !d.hidden && this.visible ? this.handles(d).map((h) => [Math.hypot(h.x - x, h.y - y), h]).filter((h) => h[0] < (this.chart.finger ? 24 : 10)).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null : null; }
+  // Whether a finger here scrolls the chart rather than grabbing something.
+  passes(x, y) { return !this.tool && !this.draft && !this.handleAt(x, y) && (!this.selected || this.at(x, y)?.id !== this.selected); }
+  // The point being placed or moved right now.
+  held() { const g = this.grab, d = g?.d, p = g?.kind === 'place' ? this.draft?.pts.at(-1) : g?.kind === 'handle' ? (typeof g.k === 'number' ? d.pts[g.k] : g.k === 'edge' ? d.pts[1] : { t: d.pts[0].t, p: d[g.k] }) : null; return p ? this.spot(p) : null; }
   hover(x, y, e) {
     if (this.tool || (this.draft && !this.draft.temp)) { if (this.draft) this.move(x, y, e); return 'crosshair'; }
     if (this.handleAt(x, y)) return 'grab';
@@ -186,7 +192,8 @@ export class DrawLayer {
         a.p = Number(a.p.toFixed(ch.info.digits)); d.pts.push({ t: ch.timeAt(i + Math.max(8, Math.round(190 / ch.spacing))), p: a.p }); d.stop = go(-1); d.target = go(2);
         this.finish(d); return true;
       }
-      if (t.n === 1) { this.finish(this.start(type, a)); return true; }
+      // With a finger the new line stays in hand until it is let go, so it can be put exactly right.
+      if (t.n === 1) { const d = this.start(type, a); this.finish(d); if (ch.finger && !t.write && !d.temp) this.grab = { kind: 'handle', k: 0, d, before: copy(d) }; return true; }
       if (!this.draft) { this.draft = this.start(type, a); this.draft.pts.push({ ...a }); this.grab = { kind: 'place' }; ch.invalidateOver(); return true; }
       // A later click fixes the point that was following the pointer.
       this.draft.pts[this.draft.pts.length - 1] = this.bend(x, y, e);
@@ -195,7 +202,7 @@ export class DrawLayer {
       return true;
     }
     const hd = this.handleAt(x, y);
-    if (hd) { this.grab = { kind: 'handle', k: hd.k, d: this.current, before: copy(this.current) }; return true; }
+    if (hd) { this.grab = { kind: 'handle', k: hd.k, d: this.current, before: copy(this.current), dx: hd.x - x, dy: hd.y - y }; return true; }
     const d = this.at(x, y);
     if (!d) return false;
     this.select(d.id);
@@ -211,7 +218,8 @@ export class DrawLayer {
     if (!g) return;
     if (g.kind === 'brush') { const p = this.point(x, y, e, true), exact = { t: p.t, p: ch.pOf(y) }, last = this.spot(this.draft.pts.at(-1)); if (Math.hypot(last.x - x, last.y - y) > 4) this.draft.pts.push(exact); ch.invalidateOver(); return; }
     if (g.kind === 'handle') {
-      const p = this.point(x, y, e), d = g.d, tidy = Number(p.p.toFixed(ch.info.digits));
+      // The end keeps its distance to the finger, so it does not jump when it is taken.
+      const p = this.point(x + (g.dx || 0), y + (g.dy || 0), e), d = g.d, tidy = Number(p.p.toFixed(ch.info.digits));
       if (g.k === 'stop' || g.k === 'target') { const side = TOOLS[d.type].plan * (g.k === 'target' ? 1 : -1); if ((tidy - d.pts[0].p) * side > 0) d[g.k] = tidy; }
       else if (g.k === 'edge') d.pts[1].t = p.t;
       else if (TOOLS[d.type].plan) { const shift = tidy - d.pts[0].p; d.pts[0] = { t: p.t, p: tidy }; d.pts[1].p = tidy; d.stop = Number((d.stop + shift).toFixed(ch.info.digits)); d.target = Number((d.target + shift).toFixed(ch.info.digits)); }
@@ -230,6 +238,8 @@ export class DrawLayer {
     const g = this.grab;
     this.grab = null;
     if (cancelled && g?.before) { Object.assign(g.d, g.before); this.chart.invalidate(); return; }
+    // The phone took the touch away, for its back gesture for example: draw nothing and keep the tool ready.
+    if (cancelled && this.draft && !this.draft.done) { if (g?.kind === 'brush' || this.draft.pts.length <= 2) this.draft = null; this.chart.invalidateOver(); return; }
     if (g?.kind === 'brush') { if (this.draft.pts.length > 2) this.finish(this.draft); else this.draft = null; this.chart.invalidateOver(); return; }
     if (g?.kind === 'place' && this.draft && this.press) {
       // Dragging works as well as clicking twice.
@@ -249,7 +259,8 @@ export class DrawLayer {
   endPath() {
     const d = this.draft;
     if (!d || TOOLS[d.type].n !== Infinity) return false;
-    d.pts = d.pts.filter((p, i) => !i || p.t !== d.pts[i - 1].t || p.p !== d.pts[i - 1].p);
+    const S = d.pts.map((p) => this.spot(p)), apart = this.chart.finger ? 20 : 0.01;
+    d.pts = d.pts.filter((p, i) => !i || Math.hypot(S[i].x - S[i - 1].x, S[i].y - S[i - 1].y) > apart);
     if (d.pts.length > 1) this.finish(d); else { this.draft = null; this.chart.emit('tool-done', false); }
     return true;
   }

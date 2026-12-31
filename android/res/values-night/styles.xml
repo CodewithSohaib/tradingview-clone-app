@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="frame">#20262b</color>
+  <color name="head">#090b0c</color>
+  <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/frame</item>
+    <item name="android:colorAccent">#eef2f4</item>
+    <item name="android:colorPrimary">#090b0c</item>
+  </style>
+</resources>

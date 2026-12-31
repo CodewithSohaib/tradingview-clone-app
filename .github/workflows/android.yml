@@ -1,0 +1,77 @@
+# Builds the Android app and tries it on virtual phones, from an old Android to a new one.
+# On main, with the secret ASSAY_KEY set, it also puts a signed assay.apk under Releases.
+name: Android app
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', 'js/**', 'css/**', 'index.html', 'package.json', 'tools/pack-web.mjs', 'test/android.cjs', 'test/ui.cjs', 'test/fake/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  phone:
+    name: Android ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: '11, never updated', api: 30, image: 'system-images;android-30;google_apis;x86_64' }
+          - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64' }
+          - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64' }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the app
+        run: |
+          mkdir -p shots
+          android/build.sh debug
+          android/build.sh unsigned && cp android/build/assay-unsigned.apk shots/
+          ASSAY_KEY=$(base64 -w0 android/build/debug.p12) android/build.sh      # as people get it, with a throwaway key
+      - name: Start a virtual phone
+        run: |
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | sdkmanager --install 'emulator' '${{ matrix.image }}' > /dev/null
+          echo no | avdmanager create avd -n phone -k '${{ matrix.image }}' -d pixel_6 > /dev/null
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > shots/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 shots/emulator.log; exit 1; }
+          adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
+          adb shell getprop ro.build.version.release
+      - name: Try the app on it
+        run: |
+          npm install --no-save --silent playwright@1.63
+          python3 -m pip install --quiet numpy --break-system-packages
+          node test/android.cjs
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
+      - name: Keep the pictures and the log
+        if: always()
+        run: timeout 40 adb logcat -d > shots/logcat.txt || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: 'phone-${{ matrix.api }}', path: shots, retention-days: 7 }
+  release:
+    name: Signed app
+    needs: phone
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ASSAY_KEY: ${{ secrets.ASSAY_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build, sign and release
+        run: |
+          if [ -z "$ASSAY_KEY" ]; then echo "No signing key in the repository's secrets, so nothing is released." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          android/build.sh
+          v=v$(node -p "require('./package.json').version")
+          gh release view "$v" > /dev/null 2>&1 || gh release create "$v" --title "Assay ${v#v} for Android" --notes "Open this page on the phone, tap assay.apk, and allow the browser to install it."
+          gh release upload "$v" android/build/assay.apk --clobber

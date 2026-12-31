@@ -6,6 +6,7 @@ import { now, tfSec } from '../util.js';
 import { emptyBars, push } from '../bars.js';
 import { MARKETS } from '../catalog.js';
 import { FeedError } from './yahoo.js';
+import { runPython } from './python.js';
 
 // Runs under the user's own Python with the official MetaTrader5 package.
 // One JSON request per line in, one JSON answer per line out.
@@ -81,11 +82,9 @@ mt5.shutdown()
 `;
 
 const SAY = {
-  nopython: 'Python was not found. Install it from python.org (tick "Add python.exe to PATH"), then try again.',
   nopackage: 'Python is here, but it needs the MetaTrader5 package.',
   noterminal: 'MetaTrader 5 did not answer. Open the terminal, sign in, then try again.',
   stopped: 'The link to MetaTrader 5 stopped.',
-  system: 'MetaTrader 5 can only be read on Windows.',
 };
 const NY = 'America/New_York';
 
@@ -93,41 +92,28 @@ const NY = 'America/New_York';
 export class Bridge {
   constructor(spawn) { this.spawn = spawn; this.jobs = new Map(); this.next = 1; this.proc = null; this.hello = null; }
   start() {
-    if (this.hello) return this.hello;
-    const code = `import base64;exec(base64.b64decode('${btoa(unescape(encodeURIComponent(BRIDGE)))}').decode())`;
-    const attempt = (cmd, args) => new Promise((res, rej) => {
-      let buf = '', ready = false, err = '';
-      const p = this.spawn(cmd, [...args, '-u', '-c', code]);
-      const quit = (e) => { if (!ready) rej(e); else { this.hello = null; this.proc = null; for (const j of this.jobs.values()) { clearTimeout(j.timer); j.rej(new FeedError('offline', SAY.stopped)); } this.jobs.clear(); } ready = true; };
-      p.stdout.on('data', (s) => {
-        buf += s;
-        for (let k = buf.indexOf('\n'); k >= 0; k = buf.indexOf('\n')) {
-          const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1);
-          if (!line) continue;
-          let m; try { m = JSON.parse(line); } catch { continue; }
-          if (m.id === 0) { if (m.ok) { ready = true; this.proc = p; res(m.ok); } else quit(Object.assign(new FeedError(m.error, SAY[m.error] || m.detail), { detail: m.detail })); continue; }
-          const j = this.jobs.get(m.id);
-          if (!j) continue;
-          this.jobs.delete(m.id); clearTimeout(j.timer);
-          if (m.error) j.rej(new FeedError('nodata', m.detail)); else j.res(m.r);
-        }
-      });
-      p.stderr.on('data', (s) => { err += s; });
-      p.on('error', (e) => quit(/EPERM/.test(e.message) ? new FeedError('denied', 'Assay is not allowed to start programs yet.') : new FeedError('nopython', SAY.nopython)));
-      p.on('close', (c) => quit(new FeedError(c === 9009 || /not found|was not found/i.test(err) ? 'nopython' : 'offline', c === 9009 || /not found/i.test(err) ? SAY.nopython : err.trim().split('\n').pop() || SAY.stopped)));
-    });
-    this.hello = attempt('python', []).catch((e) => (e.code === 'nopython' ? attempt('py', ['-3']).catch((f) => { throw f.code === 'offline' ? e : f; }) : Promise.reject(e))).catch((e) => { this.hello = null; throw e; });
+    if (!this.hello) {
+      this.hello = runPython(this.spawn, BRIDGE, { say: SAY, stopped: SAY.stopped, line: (m) => this.heard(m), closed: () => this.lost() }).then((p) => { this.proc = p; return p.hello; });
+      this.hello.catch(() => { this.hello = null; });
+    }
     return this.hello;
   }
+  heard(m) {
+    const j = this.jobs.get(m.id);
+    if (!j) return;
+    this.jobs.delete(m.id); clearTimeout(j.timer);
+    if (m.error) j.rej(new FeedError('nodata', m.detail)); else j.res(m.r);
+  }
+  lost() { this.hello = null; this.proc = null; for (const j of this.jobs.values()) { clearTimeout(j.timer); j.rej(new FeedError('offline', SAY.stopped)); } this.jobs.clear(); }
   async ask(what, wait = 20000) {
     await this.start();
     return new Promise((res, rej) => {
       const id = this.next++, timer = setTimeout(() => { this.jobs.delete(id); rej(new FeedError('offline', 'MetaTrader 5 took too long to answer.')); }, wait);
       this.jobs.set(id, { res, rej, timer });
-      Promise.resolve(this.proc.stdin.write(`${JSON.stringify({ ...what, id })}\n`)).catch((e) => { this.jobs.delete(id); clearTimeout(timer); rej(new FeedError('offline', e.message)); });
+      this.proc.write({ ...what, id }).catch((e) => { this.jobs.delete(id); clearTimeout(timer); rej(new FeedError('offline', e.message)); });
     });
   }
-  stop() { try { Promise.resolve(this.proc?.stdin.end()).catch(() => {}); this.proc?.kill?.()?.catch?.(() => {}); } catch { /* already gone */ } this.proc = null; this.hello = null; }
+  stop() { this.proc?.stop(); this.proc = null; this.hello = null; }
 }
 
 // Picks the broker's name for each market: shown in Market Watch first, then the shortest.
@@ -153,7 +139,7 @@ export function mt5Feed(bridge, prefs = {}) {
   const nameOf = (m) => { const n = m.mt5name || names.get(m.id); if (!n) throw new FeedError('nodata', `Your broker does not list ${m.name}, or calls it something else. Set its name under Price source.`); return n; };
   const shape = (rows, tf) => { const out = emptyBars(), daily = tfSec(tf) >= 86400; for (const r of rows) push(out, daily ? Math.floor(r[0] / 86400) * 86400 : toUtc(r[0]), r[1], r[2], r[3], r[4], r[5]); out.daily = daily; return out; };
   const feed = {
-    id: 'mt5', name: 'MetaTrader 5', live: true, seconds: true, pollBars: () => 1, pollQuotes: 1,
+    id: 'mt5', name: 'MetaTrader 5', live: true, seconds: true, pollBars: () => 1, pollQuotes: 1, reach: (tf) => (tfSec(tf) >= 86400 ? 80000 : Math.max(3 * tfSec(tf), tfSec(tf) < 60 ? 16 : 0)),
     async open() {
       about = await bridge.start();
       list = await bridge.ask({ do: 'symbols' }, 40000);
@@ -182,4 +168,3 @@ export function mt5Feed(bridge, prefs = {}) {
   };
   return feed;
 }
-export { SAY as MT5_HELP };

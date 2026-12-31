@@ -95,9 +95,11 @@ export function yahooFeed(get) {
   }
   const digitsOf = (m, meta) => (m.group === 'Other' && meta?.priceHint ? Math.min(6, meta.priceHint) : m.digits);
   const feed = {
-    id: 'yahoo', name: 'Yahoo Finance', live: true, seconds: false,
+    id: 'yahoo', name: 'Yahoo Finance', short: 'Yahoo', live: true, seconds: false,
     // Long answers are asked for less often; quotes move the last candle in between.
     pollBars: (tf, m) => (wide.has(m.yahoo + tf) ? (tf === '1m' ? 60 : 30) : tf === '1m' ? 10 : tf.startsWith('1D') ? 60 : 15), pollQuotes: 15, nudge: true,
+    // How many seconds back `latest` is sure to cover.
+    reach: (tf) => (tf.startsWith('1D') ? 80000 : Math.max(5 * tfSec(tf), 4500)),
     info: (m) => ({ roll: m.roll, digits: m.digits, detail: m.yahooKind, volume: m.kind !== 'fx' }),
     async history(m, tf) {
       const t = now(), daily = tf.startsWith('1D'), hourly = daily && m.roll.hour !== 24 ? hours(m, m.kind === 'fx' ? 240 : 8) : null;

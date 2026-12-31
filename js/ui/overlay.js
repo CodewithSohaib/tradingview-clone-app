@@ -1,11 +1,13 @@
 // Menus, dialogs and short messages.
-import { h, clamp } from '../util.js';
+import { h, clamp, touch } from '../util.js';
 import { icon } from './icons.js';
 import { SERIES, color } from '../theme.js';
 
 // ---------- menu ----------
 let open = null;
 export function closeMenu() { open?.(); }
+// Closes whatever lies on top. Returns whether there was anything.
+export function closeTop() { if (open) { open(); return true; } if (stack.length) { stack.at(-1).close(); return true; } return false; }
 // items: { label, icon, on, danger, keys, note, action, disabled } | '-' | { caption } | { node }
 export function menu(at, items, { width } = {}) {
   closeMenu();
@@ -36,6 +38,18 @@ export function menu(at, items, { width } = {}) {
   return close;
 }
 
+// Lists of a <select> drawn by the page itself instead of the phone: they match the rest.
+export function ownLists() {
+  document.addEventListener('mousedown', (e) => {
+    const s = e.target.closest?.('select');
+    if (!s || s.disabled) return;
+    e.preventDefault();
+    const pick = (o) => ({ label: o.textContent, on: o.selected, disabled: o.disabled, action: () => { if (s.value === o.value) return; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } });
+    menu(s, [...s.children].flatMap((x) => (x.tagName === 'OPTGROUP' ? [{ caption: x.label }, ...[...x.children].map(pick)] : [pick(x)])), { width: s.offsetWidth });
+    document.querySelector('.menu button.on')?.scrollIntoView({ block: 'center' });
+  }, true);
+}
+
 // ---------- dialog ----------
 const stack = [];
 export const dialogOpen = () => stack.length > 0;
@@ -59,7 +73,8 @@ export function dialog({ title, body, actions = [], width = 460, onClose, focus 
   stack.push(self);
   document.addEventListener('keydown', keys, true);
   document.body.append(veil);
-  const first = focus ? box.querySelector(focus) : matchMedia('(pointer: coarse)').matches ? null : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
+  // On a phone the keyboard would cover half of what just opened, so it waits for a tap.
+  const first = touch ? null : focus ? box.querySelector(focus) : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
   (first || box.querySelector('header .icon')).focus({ preventScroll: true });
   if (first?.select && first.matches('input')) first.select();
   return self;
@@ -76,8 +91,8 @@ export function toast(text, { title, kind = '', action, label, ms = 5000 } = {})
   const host = document.getElementById('toasts');
   const el = h('div', { class: `toast ${kind}` }, h('p', null, title ? h('b', null, title) : null, text), action ? h('button', { type: 'button', onclick: () => { el.remove(); action(); } }, label) : null, h('button', { type: 'button', class: 'icon', 'aria-label': 'Dismiss', onclick: () => el.remove() }, icon('close')));
   host.append(el);
-  while (host.children.length > 4) host.firstChild.remove();
-  if (ms) setTimeout(() => el.remove(), ms);
+  while (host.children.length > (innerWidth < 720 ? 2 : 4)) host.firstChild.remove();
+  if (ms) setTimeout(() => el.remove(), innerWidth < 720 ? Math.min(ms, 9000) : ms);
   return el;
 }
 

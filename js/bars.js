@@ -37,6 +37,19 @@ export function merge(b, add) {
   }
   return added;
 }
+// Lays a long run of bars over `b` and fills any holes in it, as after the computer slept.
+export function overlay(b, add) {
+  const n = b.t.length, m = add.t.length, out = emptyBars();
+  if (!m) return 0;
+  for (let i = 0, j = 0; i < n || j < m;) {
+    const fresh = i >= n || (j < m && add.t[j] <= b.t[i]), s = fresh ? add : b, k = fresh ? j : i;
+    if (fresh && i < n && add.t[j] === b.t[i]) i++;
+    if (fresh) j++; else i++;
+    push(out, s.t[k], s.o[k], s.h[k], s.l[k], s.c[k], s.v[k]);
+  }
+  for (const k of KEYS) b[k] = out[k];
+  return b.t.length - n;
+}
 // Puts older bars in front. Returns how many were added.
 export function prepend(b, older) {
   const first = b.t[0] ?? Infinity;

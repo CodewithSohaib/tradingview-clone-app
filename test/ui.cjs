@@ -1,5 +1,5 @@
 // Drives the app in a real browser. `node server.mjs` must be running.
-// node test/ui.cjs all   (or one suite: draw, charts, alerts, scripts, app, live, mt5, claude, saved)
+// node test/ui.cjs all   (or one suite: tools1, tools2, draw, charts, alerts, scripts, app, live, mt5, claude, saved, phone, touch, link, away)
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -24,18 +24,19 @@ const spot = (p, back, f) => p.evaluate(([back, f]) => { const c = assay.active.
 const drawn = (p) => p.evaluate(() => assay.active.chart.draw.items.map((d) => ({ ...d, pts: d.pts.map((q) => ({ ...q })) })));
 async function drag(p, a, b, steps = 6) { await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b.x, b.y, { steps }); await p.mouse.up(); }
 
-suites.draw = async (b) => {
+// Every drawing tool once, in two halves that run side by side.
+const everyTool = (half) => async (b) => {
   const p = await open(b);
   await p.evaluate(() => assay.setLayout('one'));
-  const need = await p.evaluate(async () => { const m = await import('/js/chart/draw.js'); return Object.entries(m.TOOLS).map(([k, t]) => [k, t.n === Infinity ? 4 : t.n, Boolean(t.temp), Boolean(t.free), Boolean(t.write), t.n === Infinity]); });
-  let made = 0; assert.ok(need.length >= 74);
+  const tools = await p.evaluate(async () => { const m = await import('/js/chart/draw.js'); return Object.entries(m.TOOLS).map(([k, t]) => [k, t.n === Infinity ? 4 : t.n, Boolean(t.temp), Boolean(t.free), Boolean(t.write), t.n === Infinity]); });
+  let made = 0; assert.ok(tools.length >= 74); const need = tools.filter((_, i) => i % 2 === half);
   for (const [id, n, temp, free, write, open_] of need) {
     await p.evaluate((x) => assay.pickTool(x), id);
     const at = async (k) => spot(p, 60 - k * Math.min(14, 56 / n), 0.3 + (k % 2) * 0.25);
     if (free) { const a = await at(0), c = await at(2); await drag(p, a, c, 14); } else for (let k = 0; k < Math.max(1, n); k++) { const q = await at(k); await p.mouse.move(q.x, q.y); await p.mouse.click(q.x, q.y); }
     if (open_) await p.keyboard.press('Enter');
     if (write) { await p.waitForSelector('.typing'); await p.keyboard.type('Weekly level'); await p.keyboard.press('Enter'); }
-    await p.waitForTimeout(60);
+    await p.waitForFunction(([n, temp]) => { const L = assay.active.chart.draw; return temp ? L.draft?.done : L.items.length === n; }, [made + 1, temp], { timeout: 3000 }).catch(() => {});
     const list = await drawn(p);
     if (temp) { assert.ok(await p.evaluate(() => assay.active.chart.draw.draft?.done), `${id} shows a reading`); await p.keyboard.press('Escape'); } else { made++; assert.equal(list.length, made, `${id} was not drawn`); assert.equal(list.at(-1).type, id); }
     assert.equal(await p.evaluate(() => assay.active.chart.draw.tool), null, `${id}: tool put down after drawing`);
@@ -43,13 +44,19 @@ suites.draw = async (b) => {
   // Every tool gives finite shapes, can be found under the pointer, and survives being drawn on a chart with one bar.
   const odd = await p.evaluate(async () => { const c = assay.active.chart, L = c.draw, bad = []; for (const d of L.items) { const s = L.shapes(d); if (!s.length) bad.push(`${d.type} draws nothing`); for (const x of s) { const v = x.k === 'poly' ? x.pts.flatMap((q) => [q.x, q.y]) : x.k === 'seg' ? [x.x1, x.y1, x.x2, x.y2] : x.k === 'text' ? [x.x, x.y] : [x.x0, x.wide]; if (v.some((q) => !Number.isFinite(q))) bad.push(`${d.type} ${x.k} not finite`); } const pt = s.find((x) => x.k === 'seg' && Math.hypot(x.x2 - x.x1, x.y2 - x.y1) > 1), po = s.find((x) => x.k === 'poly' && (x.stroke || x.solid) && x.pts.length > 1), t = s.find((x) => x.k === 'text' && x.big), hit = pt ? L.hits(d, (pt.x1 + pt.x2) / 2, (pt.y1 + pt.y2) / 2) : po ? L.hits(d, (po.pts[0].x + po.pts[1].x) / 2, (po.pts[0].y + po.pts[1].y) / 2) : t ? L.hits(d, t.x + 5, t.y) : false; if (!hit) bad.push(`${d.type} cannot be clicked`); } const keep = c.bars; c.bars = Object.fromEntries(Object.entries(keep).map(([k, v]) => [k, Array.isArray(v) ? v.slice(0, 1) : v])); try { c.paint(); } catch (e) { bad.push(`one bar: ${e.message}`); } c.bars = keep; c.latest(); c.paint(); return bad; });
   assert.deepEqual(odd, []);
-  await shot(p, 'draw-all');
+  await shot(p, `draw-all-${half}`);
   // Undo everything, redo everything.
   for (let i = 0; i < made; i++) await p.keyboard.press('Control+z');
   assert.equal((await drawn(p)).length, 0);
   for (let i = 0; i < made; i++) await p.keyboard.press('Control+y');
-  assert.equal((await drawn(p)).length, made); assert.equal((await drawn(p)).find((d) => d.type === 'text').text, 'Weekly level');
-  await p.evaluate(() => { const L = assay.active.chart.draw; L.book.items = []; L.book.commit(); });
+  const back = await drawn(p), words = new Set(tools.filter((t) => t[4]).map((t) => t[0])); assert.equal(back.length, made); assert.ok(back.filter((d) => words.has(d.type)).every((d) => d.text === 'Weekly level'));
+  calm(p);
+};
+suites.tools1 = everyTool(0); suites.tools2 = everyTool(1);
+
+suites.draw = async (b) => {
+  const p = await open(b);
+  await p.evaluate(() => assay.setLayout('one'));
   // Draw a line by dragging, move one end, move the whole, copy, lock, delete.
   await p.keyboard.press('Alt+t');
   await drag(p, await spot(p, 50, 0.3), await spot(p, 20, 0.6));
@@ -201,19 +208,19 @@ suites.app = async (b) => {
   assert.equal(await p.$('.veil'), null);
   calm(p);
   // Small windows: nothing sticks out sideways.
-  for (const [w, k, name] of [[720, 900, 'pane'], [400, 800, 'phone'], [1100, 700, 'laptop']]) { const q = await open(b, { viewport: { width: w, height: k }, hasTouch: name === 'phone', isMobile: name === 'phone' }); const wide = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert.ok(wide[0] <= wide[1], `${name} is ${wide[0]} wide in ${wide[1]}`); assert.ok(await q.evaluate(() => { const c = assay.active.chart; return c.W > 200 && c.H > 200; }), name); await shot(q, `size-${name}`); await q.evaluate(() => assay.setView('screener')); await q.waitForTimeout(200); await shot(q, `size-${name}-screener`); const w2 = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(w2 <= 0, `${name} screener`); calm(q); await q.close(); }
+  for (const [w, k, name] of [[720, 900, 'pane'], [400, 800, 'phone'], [1100, 700, 'laptop']]) { const q = await open(b, { saved: true, viewport: { width: w, height: k }, hasTouch: name === 'phone', isMobile: name === 'phone' }); const wide = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert.ok(wide[0] <= wide[1], `${name} is ${wide[0]} wide in ${wide[1]}`); assert.ok(await q.evaluate(() => { const c = assay.active.chart; return c.W > 200 && c.H > 200; }), name); await shot(q, `size-${name}`); await q.evaluate(() => assay.setView('screener')); await q.waitForTimeout(200); await shot(q, `size-${name}-screener`); const w2 = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(w2 <= 0, `${name} screener`); calm(q); await q.close(); }
 };
 
 // ---------- the desktop app, stood in for ----------
 const path = require('node:path');
 async function desktop(b, { os = 'win32', grant = 'prompt', py = true, db = {} } = {}) {
-  const { server, state } = await import('./fake/yahoo.mjs'); await new Promise((r) => server.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${server.address().port}`;
-  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } }), p = await ctx.newPage(), procs = new Map(), calls = []; let over = false;
+  const { server, state } = await import('./fake/yahoo.mjs'), own = !server.listening; if (own) await new Promise((r) => server.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${server.address().port}`;
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } }), p = await ctx.newPage(), procs = new Map(), calls = []; ctx.setDefaultTimeout(12000); let over = false;
   p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') p.errors.push(m.text()); });
   await p.exposeFunction('__spawn', (id, cmd, args) => {
     if (over) return;
     calls.push([cmd, args]);
-    const real = cmd === 'curl.exe' ? 'curl' : cmd === 'python' && py ? process.env.ASSAY_PY || 'python3' : cmd === 'curl' ? 'curl' : 'missing-program', list = args.map((x) => x.replace('https://query1.finance.yahoo.com', at));
+    const real = cmd === 'curl.exe' ? 'curl' : cmd === 'python' && py ? process.env.ASSAY_PY || 'python3' : cmd === 'curl' ? 'curl' : 'missing-program', list = args.map((x) => x.replace('https://query1.finance.yahoo.com', at).replace(/^https:\/\/ntfy\.sh\/$/, `${at}/ntfy`));
     const c = spawn(real, list, { env: { ...process.env, PYTHONPATH: path.join(__dirname, 'fake') } }), tell = (...x) => p.evaluate((y) => window.__proc(...y), [id, ...x]).catch(() => {});
     procs.set(id, c); c.stdout.setEncoding('utf8'); c.stdout.on('data', (d) => tell('out', d)); c.stderr.on('data', (d) => tell('err', String(d))); c.on('error', (e) => tell('error', `ENOENT: ${e.message}`)); c.on('close', (k) => tell('close', k));
   });
@@ -237,7 +244,7 @@ async function desktop(b, { os = 'win32', grant = 'prompt', py = true, db = {} }
     };
     window.claude = { use: async (k) => caps[k] ?? null };
   }, { os, grant, db });
-  await p.goto(URL0); p.state = state; p.calls = calls; p.stop = async () => { over = true; await ctx.close(); for (const c of procs.values()) c.kill(); server.closeAllConnections(); await new Promise((r) => server.close(r)); };
+  await p.goto(URL0); p.state = state; p.calls = calls; p.stop = async () => { over = true; await ctx.close(); for (const c of procs.values()) c.kill(); if (!own) return; server.closeAllConnections(); await new Promise((r) => server.close(r)); };
   return p;
 }
 suites.saved = async (b) => {
@@ -280,7 +287,7 @@ suites.live = async (b) => {
 suites.mt5 = async (b) => {
   const p = await desktop(b, { grant: 'granted' });
   try {
-    await p.waitForSelector('.source.live', { timeout: 15000 }); await p.click('.source'); await p.click('.src:first-child .btn'); await p.waitForFunction(() => /MetaTrader 5/.test(document.querySelector('.source').textContent), null, { timeout: 20000 }); await p.waitForTimeout(500); await shot(p, 'mt5-source'); assert.ok(await p.evaluate(() => { const r = document.querySelector('.dialog').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && assay.cells.every((c) => c.chart.atLatest); }), 'dialog fits the window and charts start at the newest bar'); assert.match(await p.evaluate(() => assay.stripsUi.rows.get('SILVER').textContent), /Not at your broker\u2013/); assert.match(await p.textContent('.dialog'), /Connected to Fake terminal, Fake Broker Ltd/); assert.equal(await p.inputValue('#name-GOLD'), 'XAUUSD.r'); await p.keyboard.press('Escape');
+    await p.waitForSelector('.source.live', { timeout: 15000 }); await p.click('.source'); await p.click('.src:first-child .btn'); await p.waitForFunction(() => /MetaTrader 5/.test(document.querySelector('.source').textContent), null, { timeout: 20000 }); await p.waitForFunction(() => assay.cells.every((c) => c.chart.count > 1000 && c.chart.atLatest), null, { timeout: 12000 }); await shot(p, 'mt5-source'); assert.ok(await p.evaluate(() => { const r = document.querySelector('.dialog').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'dialog fits the window'); assert.match(await p.evaluate(() => assay.stripsUi.rows.get('SILVER').textContent), /Not at your broker\u2013/); assert.match(await p.textContent('.dialog'), /Connected to Fake terminal, Fake Broker Ltd/); assert.equal(await p.inputValue('#name-GOLD'), 'XAUUSD.r'); await p.keyboard.press('Escape');
     await p.waitForFunction(() => assay.active.chart.count > 1000); assert.match(await p.textContent('.source'), /live/); assert.match(await p.textContent('.who'), /XAUUSD\.r/);
     for (const tf of ['1s', '5s', '30s', '1m', '4h', '1D', '1Y']) { await p.evaluate((t) => assay.setTf(t), tf); await p.waitForFunction((t) => assay.active.chart.tf === t && assay.active.chart.count > 5, tf, { timeout: 12000 }); await p.waitForTimeout(150); if (tf === '5s') await shot(p, 'mt5-5s'); }
     // Seconds keep arriving.
@@ -302,12 +309,166 @@ suites.claude = async (b) => {
   } finally { await p.stop(); }
 };
 
+// ---------- the Android app, stood in for ----------
+// The page's own side of it: requests go out through Node, as they do through the real app.
+const http = require('node:http');
+const send = ({ url, body, sign, wait }) => new Promise((res) => {
+  const q = http.request(url, { method: body === undefined ? 'GET' : 'POST', timeout: (wait || 25) * 1000, headers: { ...(body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) }), ...(sign ? { 'X-Sign': sign } : {}) } }, (r) => { const parts = []; r.on('data', (x) => parts.push(x)); r.on('end', () => res([r.statusCode, r.headers['x-sign'] || '-', Buffer.concat(parts).toString()])); r.on('error', () => res([0, '-', ''])); });
+  q.on('error', () => res([0, '-', ''])); q.on('timeout', () => q.destroy()); q.end(body);
+});
+async function phone(b, { state = {}, wide = false, at = null, port = 0 } = {}) {
+  const { devices } = require('playwright');
+  let own = null; if (!at) { const { server } = await import('./fake/yahoo.mjs'); if (!server.listening) await new Promise((r) => server.listen(0, '127.0.0.1', r)); own = server; at = `http://127.0.0.1:${server.address().port}`; }
+  const ctx = await b.newContext({ ...devices[wide ? 'Pixel 7 landscape' : 'Pixel 7'], deviceScaleFactor: 1.5 }), p = await ctx.newPage(); ctx.setDefaultTimeout(9000); p.errors = []; p.air = true; p.pc = null;
+  p.on('pageerror', (e) => p.errors.push(`${e.message} ${(e.stack || '').split('\n').slice(1, 3).join(' ')}`)); p.on('console', (m) => { if (m.type() === 'error') p.errors.push(m.text()); });
+  await p.addInitScript(({ state }) => {
+    const s = { version: '1.0', code: 1, sdk: 35, maker: 'Google', model: 'Pixel 7', notes: 'ask', battery: false, watching: false, away: false, dark: false, ...state, ...JSON.parse(sessionStorage.getItem('shell') || '{}') }, stash = new Map(); let n = 0;
+    const seen = window.__shell = { state: s, notes: [], watch: null, rests: [], opened: [], saved: [], asked: [], ready: 0, ntfy: false };
+    window.__take = (id) => { const x = stash.get(Number(id)); stash.delete(Number(id)); return x; };
+    const tell = (name, x) => setTimeout(() => window.assayShell(name, x), 0), set = (x) => { Object.assign(s, x); sessionStorage.setItem('shell', JSON.stringify({ notes: s.notes, battery: s.battery })); tell('state', { ...s }); };
+    window.AssayPhone = {
+      state: () => JSON.stringify(s), stash: (x) => { stash.set(++n, x); return n; }, ready: () => { seen.ready++; }, note: (x) => { seen.notes.push(JSON.parse(x)); }, look: (x) => { seen.dark = x; }, watch: (x) => { seen.watch = JSON.parse(x); }, rest: (x) => { seen.rests.push(JSON.parse(x)); },
+      find: () => tell('found', window.__found || []), ask: (what) => { seen.asked.push(what); set(what === 'notes' ? { notes: 'granted' } : what === 'battery' ? { battery: true } : {}); }, open: (u) => { seen.opened.push(u); return !u.startsWith('ntfy:') || seen.ntfy; },
+      save: (name, type, data) => { seen.saved.push([name, type, atob(data).length]); tell('saved', { ok: true }); },
+    };
+  }, { state });
+  await p.route('**/net?id=*', async (route) => {
+    const what = JSON.parse(await p.evaluate((id) => window.__take(id), new URL(route.request().url()).searchParams.get('id')).catch(() => 'null'));
+    if (!what) { await route.abort().catch(() => {}); return; }
+    const home = !what.url.startsWith('https:'), [code, sign, text] = (home ? p.home !== false : p.air) ? await send({ ...what, url: what.url.replace('https://query1.finance.yahoo.com', at) }) : [0, '-', ''];
+    await route.fulfill({ status: 200, contentType: 'text/plain', body: `${code} ${sign}\n${text}` }).catch(() => {});
+  });
+  await p.goto(URL0); p.stop = async () => { await ctx.close(); if (own) { own.closeAllConnections(); await new Promise((r) => own.close(r)); } };
+  p.shell = (name, x) => p.evaluate(([name, x]) => window.assayShell(name, x), [name, x]);
+  return p;
+}
+const live = (p, id) => p.waitForFunction((id) => assay.mkt.feed.id === id && !assay.mkt.error && assay.active.chart.count > 100, id, { timeout: 15000 });
+// Fingers, by the browser's own touch events.
+async function finger(p, points, { hold = 0, up = true } = {}) {
+  const c = p.cdp || (p.cdp = await p.context().newCDPSession(p)), say = (type, q) => c.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q.x, y: q.y }] : [] });
+  await say('touchStart', points[0]); if (hold) await p.waitForTimeout(hold);
+  for (let i = 1; i < points.length; i++) for (let k = 1; k <= 6; k++) await say('touchMove', { x: points[i - 1].x + ((points[i].x - points[i - 1].x) * k) / 6, y: points[i - 1].y + ((points[i].y - points[i - 1].y) * k) / 6 });
+  if (up) await say('touchEnd');
+}
+
+suites.phone = async (b) => {
+  const p = await phone(b);
+  try {
+    // Opens on live prices by itself, with the few timeframes that fit.
+    await live(p, 'yahoo'); assert.match(await p.textContent('.source'), /^Yahoo/); assert.equal(await p.evaluate(() => window.__shell.ready), 1); assert.deepEqual(await p.evaluate(() => [assay.cells.length, assay.pins.join()]), [1, '1m,5m,15m,1h,4h,1D']); await shot(p, 'phone');
+    // Yahoo's gold is late, and the phone says so in words. Forex is not, so there the line is gone.
+    assert.match(await p.innerText('.clock'), /^1\d min old\s+Yahoo Finance is late with this price$/); await p.evaluate(() => assay.active.setMarket('EURUSD')); await live(p, 'yahoo'); await p.waitForFunction(() => !document.querySelector('.clock').offsetParent); await p.evaluate(() => assay.active.setMarket('GOLD')); await live(p, 'yahoo');
+    // An alert set by touch: tap the chart, the plus, the first line. The phone then asks for what it needs, once.
+    const q = await spot(p, 12, 0.35); await finger(p, [q]); await p.waitForTimeout(120); const plus = await p.evaluate(() => { const c = assay.active.chart, r = c.over.getBoundingClientRect(); return c.plus && { x: r.left + c.plus.x, y: r.top + c.plus.y }; }); assert.ok(plus, 'a plus stands beside the price'); await shot(p, 'phone-plus'); await finger(p, [plus]); await p.tap('.menu >> text=/^Alert at/'); await p.waitForSelector('.dialog >> text=Running in the background'); await shot(p, 'phone-away'); assert.deepEqual(await p.evaluate(() => window.__shell.watch), { on: true, n: 1 });
+    await p.tap('.perm >> nth=0 >> button'); await p.waitForFunction(() => document.querySelectorAll('.perm .ok').length === 1); await p.tap('.perm >> nth=1 >> button'); await p.waitForFunction(() => document.querySelectorAll('.perm .ok').length === 2); await p.tap('.dialog footer .main'); assert.deepEqual(await p.evaluate(() => window.__shell.asked), ['notes', 'battery']);
+    // Closed: the page goes quiet, looks once per call, and rings through the phone.
+    const hits = async () => (await import('./fake/yahoo.mjs')).state.hits.length; await p.shell('away'); await p.waitForTimeout(1500); let n = await hits(); await p.waitForTimeout(2500); assert.equal(await hits(), n, 'asks for nothing by itself while closed');
+    await p.evaluate(() => { const a = assay.alerts.list[0], q = assay.alerts.m.quotes.get('GOLD'); assay.alerts.save({ ...a, price: q.price + 5, side: 1, src: 'yahoo' }); assay.alerts.reset(a.id); }); await p.shell('beat'); await p.waitForFunction(() => window.__shell.rests.length === 1, null, { timeout: 8000 }); const r = await p.evaluate(() => window.__shell);
+    assert.equal(r.notes.length, 1); assert.match(r.notes[0].title, /^GOLD fell to/); assert.match(r.notes[0].text, /^The price is 1\d min old$/); assert.equal(r.notes[0].market, 'GOLD'); assert.match(r.rests[0].text, /Checked at \d\d:\d\d/); assert.ok([60, 300].includes(r.rests[0].next)); assert.deepEqual(r.watch, { on: false, n: 0 }, 'nothing left to watch'); assert.equal(await p.evaluate(() => Boolean(document.querySelector('.toast.alert') || assay.alerts.ringing)), false, 'the page itself stays silent'); assert.ok(await hits() - n <= 2, 'one round is one or two requests');
+    // Opening it again catches up at once, and a tap on the note opens that chart.
+    n = await hits(); await p.shell('back'); await p.shell('show', { market: 'EURUSD', tf: '1h' }); await p.waitForFunction(() => assay.active.state.market === 'EURUSD' && assay.active.state.tf === '1h' && assay.active.chart.count > 50, null, { timeout: 8000 }); assert.ok(await hits() > n); await p.shell('show', { market: 'constructor', tf: '<b>' }); assert.equal(await p.evaluate(() => assay.active.state.market), 'EURUSD');
+    // A study alert is judged while closed too.
+    await p.evaluate(() => { const now = Date.now() / 1000; assay.alerts.save({ id: 'st', market: 'EURUSD', kind: 'study', tf: '15m', study: { ref: 'rsi', values: {} }, plot: 'rsi', plotName: 'RSI', op: 'cross', value: 1000, repeat: 'every', active: true, created: now, seen: 0, note: '' }); }); await p.waitForTimeout(800); await p.shell('away'); await p.shell('beat'); await p.waitForFunction(() => window.__shell.rests.length === 2, null, { timeout: 8000 }); assert.ok(await p.evaluate(() => assay.alerts.get('st').seen > 1e9), 'the bar was judged'); assert.equal(await p.evaluate(() => assay.alerts.get('st').problem), undefined); await p.shell('back');
+    // The back button closes one thing at a time, then lets go.
+    await p.evaluate(() => { assay.togglePanel('alerts'); assay.search(); }); await p.waitForSelector('.dialog'); await shot(p, 'phone-search'); const back = () => p.evaluate(() => window.assayBack()); assert.equal(await back(), true); assert.equal(await p.$('.dialog'), null); assert.equal(await back(), true); assert.equal(await p.evaluate(() => assay.panelId), null); await p.evaluate(() => assay.setView('screener')); assert.equal(await back(), true); assert.equal(await p.evaluate(() => assay.state.view), 'charts'); await p.evaluate(() => assay.active.chart.clearCross()); assert.equal(await back(), false);
+    // Lists open as the app's own menu, with groups, and still report the choice.
+    await p.tap('#head-gear'); await p.tap('#pref-candles'); await p.waitForSelector('.menu >> text=Green and red'); assert.equal(await p.$$eval('.menu button.on', (x) => x.map((y) => y.textContent).join()), 'Ink and red'); await p.tap('.menu >> text=Green and red'); assert.deepEqual(await p.evaluate(() => [assay.prefs.candles, document.querySelector('#pref-candles').value, Boolean(document.querySelector('.menu'))]), ['classic', 'classic', false]); await back(); await p.evaluate(() => assay.alerts.create()); await p.tap('#alert-market'); await p.waitForSelector('.menu .cap'); assert.ok(await p.$$eval('.menu button', (x) => x.length) >= 48); await shot(p, 'phone-list'); await p.tap('.menu >> text=/^USD.JPY/'); assert.equal(await p.inputValue('#alert-market'), 'USDJPY'); await back();
+    // Pictures and backups go through the phone.
+    await p.evaluate(() => assay.snapshot('save')); await p.waitForFunction(() => window.__shell.saved.length === 1); const f = await p.evaluate(() => window.__shell.saved[0]); assert.match(f[0], /^assay-EURUSD-1h\.png$/); assert.equal(f[1], 'image/png'); assert.ok(f[2] > 5000);
+    // Without a connection it says so and comes back by itself.
+    p.air = false; await p.evaluate(async () => { const { mkt } = await import('/js/market.js'); mkt.quotesAt = 0; }); await p.waitForSelector('.source.bad', { timeout: 6000 }); p.air = true; await p.waitForSelector('.source.live', { timeout: 15000 });
+    await p.tap('.source'); await p.waitForSelector('.src'); assert.deepEqual(await p.$$eval('.src b', (x) => x.map((y) => y.textContent)), ['My PC', 'Yahoo Finance', 'Made-up prices']); await shot(p, 'phone-source'); await back(); await p.tap('#head-bell'); await p.waitForTimeout(250); await shot(p, 'phone-alerts'); calm(p);
+  } finally { await p.stop(); }
+  // Started by the phone after a restart, with nobody looking: only the alerts' market is asked for.
+  const h = await phone(b, { state: { away: true, notes: 'granted', battery: true } }); try { await h.waitForFunction(() => window.__shell.ready === 1); await h.evaluate(() => assay.alerts.save({ id: 'a1', market: 'GBPUSD', kind: 'price', op: 'cross', price: 1, side: 1, src: 'yahoo', repeat: 'once', note: '', active: true, created: 1, seen: 1 })); await h.shell('beat'); await h.waitForFunction(() => window.__shell.rests.length === 1, null, { timeout: 8000 }); assert.deepEqual(await h.evaluate(async () => [...(await import('/js/market.js')).mkt.quotes.keys()]), ['GBPUSD']); assert.equal(await h.evaluate(() => assay.active.chart.count), 0); await h.shell('back'); await live(h, 'yahoo'); calm(h); } finally { await h.stop(); }
+};
+
+// A PC with MetaTrader and a phone, joined by the real Python program on this machine's own network.
+async function pcAndPhone(b, pc) {
+    await pc.waitForSelector('.source.live', { timeout: 15000 }); await pc.evaluate(() => assay.useSource('mt5')); await pc.waitForFunction(() => /MetaTrader 5/.test(document.querySelector('.source').textContent) && assay.cells.every((c) => c.chart.count > 1000), null, { timeout: 20000 });
+    await pc.click('#head-gear'); await pc.click('text=Connect a phone'); await pc.check('#phone-on'); await pc.waitForSelector('.paircode', { timeout: 15000 }); const code = (await pc.textContent('.paircode b')).trim(), at = await pc.evaluate(() => assay.host.where); assert.match(code, /^[A-HJ-NP-Z2-9]{4} [A-HJ-NP-Z2-9]{4}$/); await shot(pc, 'link-pc');
+    const p = await phone(b, { at: `http://127.0.0.1:${(await import('./fake/yahoo.mjs')).server.address().port}` }); await live(p, 'yahoo');
+    return { p, code, at };
+}
+suites.link = async (b) => {
+  const pc = await desktop(b, { grant: 'granted' }), { state } = await import('./fake/yahoo.mjs'); let p, code, at;
+  try {
+    ({ p, code, at } = await pcAndPhone(b, pc));
+    // A drawing made on the phone before the two met must survive, next to the PC's own.
+    await p.evaluate(() => { const L = assay.active.chart.draw; L.items.push({ id: 'ph1', type: 'hline', pts: [{ t: 1.79e9, p: 4300 }], color: 'blue', width: 2, dash: false }); L.book.commit(); }); await pc.evaluate(() => { const L = assay.active.chart.draw; L.items.push({ id: 'pc1', type: 'hline', pts: [{ t: 1.79e9, p: 4310 }], color: 'red', width: 2, dash: false }); L.book.commit(); assay.setStrips(['GOLD', 'NAS100', 'EURUSD']); });
+    await p.evaluate((at) => { window.__found = [{ host: '127.0.0.1', port: at.port, name: at.name }]; }, at); await p.tap('.source'); await p.tap('.src:first-child .btn'); await p.waitForSelector('input[name=pc]'); await p.fill('#pc-code', 'WRNG2345'); await shot(p, 'link-join'); await p.tap('.dialog >> nth=1 >> footer >> .main'); await p.waitForSelector('.outcome.bad', { timeout: 15000 }); assert.match(await p.textContent('.outcome.bad'), /code is not right/); assert.equal(await source(p), 'yahoo');
+    await p.fill('#pc-code', code.toLowerCase()); await p.tap('.dialog >> nth=1 >> footer >> .main'); await live(p, 'pc'); assert.match(await p.textContent('.source'), /^MT5/); assert.match(await p.textContent('.who'), /XAUUSD\.r/); assert.equal(await p.evaluate(() => assay.link.pc.key.length), 64);
+    // The same candles on both, to the last one, and seconds work on the phone.
+    const bars = (x) => x.evaluate(async () => { const { mkt } = await import('/js/market.js'), b = (await mkt.load('GOLD', '15m')).bars, k = b.t.length - 2; return [b.t[k], b.o[k], b.h[k], b.l[k], b.c[k], b.v[k], b.t[k - 300], b.c[k - 300]].map((x) => Number(x.toFixed(4))); }); assert.deepEqual(await bars(p), await bars(pc)); await p.evaluate(() => assay.setTf('5s')); await p.waitForFunction(() => assay.active.chart.tf === '5s' && assay.active.chart.count > 100, null, { timeout: 12000 }); const n = await p.evaluate(() => assay.active.chart.bars.t.at(-1)); await p.waitForFunction((n) => assay.active.chart.bars.t.at(-1) > n && Date.now() / 1000 - assay.active.chart.bars.t.at(-1) < 12, n, { timeout: 15000 }); await shot(p, 'link-phone-5s'); await p.evaluate(() => assay.setTf('15m'));
+    // Work travels both ways: drawings and the market list. Nothing from before is lost.
+    const lines = (x) => x.evaluate(async () => (await import('/js/ui/cell.js')).book('GOLD').items.map((d) => d.id).sort().join()); await p.waitForFunction(() => assay.book('GOLD').items.length === 2, null, { timeout: 10000 }); await pc.waitForFunction(() => assay.book('GOLD').items.length === 2, null, { timeout: 10000 }); assert.equal(await lines(p), 'pc1,ph1'); assert.equal(await lines(pc), 'pc1,ph1'); assert.deepEqual(await p.evaluate(() => assay.strips.ids), ['GOLD', 'NAS100', 'EURUSD']);
+    await p.evaluate(async () => { const B = (await import('/js/ui/cell.js')).book('GOLD'); B.items = B.items.filter((d) => d.id !== 'pc1'); B.commit(); }); await pc.waitForFunction(() => assay.book('GOLD').items.map((d) => d.id).join() === 'ph1', null, { timeout: 10000 }); assert.equal(await pc.evaluate(() => assay.active.state.tf === '15m' && assay.cells.length === 3), true, 'the PC keeps its own layout');
+    // A phone whose clock runs an hour ahead does not freeze the PC's later edits out.
+    await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 3600e3; assay.setStrips(['GOLD', 'EURUSD']); Date.now = real; }); await pc.waitForFunction(() => assay.strips.ids.length === 2, null, { timeout: 10000 }); await pc.evaluate(() => assay.setStrips(['GOLD', 'EURUSD', 'GBPUSD'])); await p.waitForFunction(() => assay.strips.ids.length === 3, null, { timeout: 10000 });
+    // An alert set on the phone now lives on the PC. When it goes off there, the phone shows it and ntfy carries it.
+    await p.evaluate(() => { const q = assay.active.price().price; assay.alerts.quick('GOLD', Number((q * 1.01).toFixed(2))); }); await pc.waitForFunction(() => assay.alerts.list.length === 1, null, { timeout: 8000 }); assert.equal(await p.evaluate(() => assay.alerts.list.length), 0); await p.waitForFunction(() => assay.active.chart.alerts.length === 1); assert.deepEqual(await p.evaluate(() => window.__shell.watch), { on: false, n: 0 });
+    await p.tap('#head-bell'); await p.waitForSelector('.pgroup'); await shot(p, 'link-alerts'); await p.tap('text=Get them when Assay is closed'); await p.tap('.perm >> nth=1 >> button'); await p.waitForFunction(() => window.__shell.opened.length === 1, null, { timeout: 8000 }); const opened = await p.evaluate(() => window.__shell.opened[0]); assert.match(opened, /^ntfy:\/\/ntfy\.sh\/assay-[a-z0-9]{14}\?display=Assay$/); await p.waitForSelector('text=ntfy is not installed yet.'); await p.tap('.perm >> nth=2 >> button'); await p.waitForSelector('text=It should ring in a moment', { timeout: 8000 }); assert.equal(state.pushes.length, 1); assert.equal(opened.includes(state.pushes[0].topic), true); await shot(p, 'link-ntfy'); await p.evaluate(() => { window.assayBack(); window.assayBack(); });
+    await pc.evaluate(async () => { const { mkt } = await import('/js/market.js'), a = assay.alerts.list[0], q = mkt.quotes.get('GOLD'); mkt.setQuote({ id: 'GOLD', price: a.price + 1, high: a.price + 1, low: q.low }); }); await p.waitForSelector('.toast.alert', { timeout: 9000 }); assert.match(await p.textContent('.toast.alert'), /GOLD rose to/); const end = Date.now() + 6000; while (state.pushes.length < 2 && Date.now() < end) await p.waitForTimeout(100); assert.match(state.pushes[1].title, /GOLD rose to/); assert.equal(state.pushes[1].click, 'assay://show?m=GOLD'); assert.ok(!('tf' in state.pushes[1])); calm(pc);
+  } finally { await p?.stop(); await pc.stop(); }
+};
+suites.away = async (b) => {
+  const pc = await desktop(b, { grant: 'granted' }); let p, code, at;
+  // Another program holds the usual port when the PC's side starts, and lets go of it later.
+  const plug = require('node:net').createServer().on('error', () => {}).listen(4180, '0.0.0.0');
+  try {
+    ({ p, code, at } = await pcAndPhone(b, pc)); await p.evaluate(async ([code, at]) => { const { keyOf } = await import('/js/link.js'); assay.joinPc({ host: '127.0.0.1', port: at.port, name: at.name, key: await keyOf(code) }); await assay.useSource('pc'); assay.book('GOLD').items.push({ id: 'ph1', type: 'hline', pts: [{ t: 1.79e9, p: 4300 }], color: 'blue', width: 2, dash: false }); assay.book('GOLD').commit(); }, [code, at]); await live(p, 'pc'); await p.evaluate(() => { assay.alerts.quick('GOLD', Number((assay.active.price().price * 1.01).toFixed(2))); }); await pc.waitForFunction(() => assay.alerts.list.length === 1, null, { timeout: 8000 });
+    // Away from home: Yahoo takes over, the alert stays with the PC, and the PC is found again by itself.
+    p.home = false; await live(p, 'yahoo'); await p.waitForFunction(() => /out of reach/.test(document.getElementById('toasts').textContent)); await p.evaluate(() => assay.alerts.quick('GOLD', 1)); assert.deepEqual(await p.evaluate(() => [assay.alerts.list.length, assay.alerts.pcList.length, window.__shell.watch.on]), [1, 1, true]); await p.evaluate(() => { assay.closePanel(); assay.openPanel('alerts'); }); await shot(p, 'link-away'); p.home = true; await live(p, 'pc');
+    // The PC moved to another address: the phone calls out, tries its code there, and remembers the new place.
+    await p.evaluate((at) => { window.__found = [{ host: '127.0.0.1', port: 9, name: 'Another PC' }, { host: '127.0.0.1', port: at.port, name: at.name }]; assay.link.pc.port = 1; }, at); await p.waitForFunction((n) => assay.link.pc.port === n && assay.link.up && assay.mkt.feed.id === 'pc' && !assay.mkt.error, at.port, { timeout: 20000 }); assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('assay:pc')).port), at.port);
+    // The phone's own alert keeps following Yahoo's prices, not the PC's. A new code locks the phone out.
+    assert.equal(await p.evaluate(() => assay.alerts.m !== assay.mkt && assay.alerts.m.feed.id), 'yahoo'); plug.close(); const told = () => p.waitForFunction(() => /has a new code/.test(document.getElementById('toasts').textContent), null, { timeout: 30000 }); await pc.evaluate(() => assay.host.newCode()); assert.equal(await pc.evaluate(() => assay.host.where.port), at.port, 'the PC keeps its port, which the phone remembers'); await told(); assert.equal(await source(p), 'yahoo');
+    // Connected again, and now the PC comes back with a new code at another port: the phone finds it by its name and says the same.
+    const join = async () => { const c = await pc.evaluate(() => assay.host.own.code), w = await pc.evaluate(() => assay.host.where); await p.evaluate(async ([c, w]) => { document.getElementById('toasts').replaceChildren(); const { keyOf } = await import('/js/link.js'); assay.forgetPc(); assay.joinPc({ host: '127.0.0.1', port: w.port, name: w.name, key: await keyOf(c) }); await assay.useSource('pc'); }, [c, w]); await live(p, 'pc'); }; await join();
+    await pc.evaluate((port) => { assay.host.own.port = port; return assay.host.newCode(); }, at.port + 9); const moved = await pc.evaluate(() => assay.host.where); assert.equal(moved.port, at.port + 9); await p.evaluate((w) => { window.__found = [{ host: '127.0.0.1', port: w.port, name: w.name }]; }, moved); await told(); assert.equal(await p.evaluate(() => assay.link.pc.port), moved.port); assert.equal(await source(p), 'yahoo');
+    // Forgetting the PC leaves the drawings where they are.
+    await p.evaluate(() => { assay.forgetPc(); }); assert.equal(await p.evaluate(() => assay.book('GOLD').items.map((d) => d.id).join()), 'ph1'); assert.equal(await p.evaluate(() => localStorage.getItem('assay:pc')), null); p.errors = p.errors.filter((x) => !/403/.test(x)); calm(p); calm(pc);
+  } finally { await p?.stop(); await pc.stop(); }
+};
+
+suites.touch = async (b) => {
+  const p = await phone(b);
+  try {
+    await live(p, 'yahoo'); const right = () => p.evaluate(() => assay.active.chart.right), items = () => drawn(p), view = () => p.evaluate(() => { const c = assay.active.chart; return [c.right, c.spacing]; });
+    // A drag scrolls, a tap reads a bar, holding reads while sliding and leaves the chart where it is.
+    const r0 = await right(); await finger(p, [await spot(p, 20, 0.5), await spot(p, 8, 0.5)]); await p.waitForTimeout(500); assert.ok(await right() < r0 - 5, 'scrolled back'); await p.evaluate(() => assay.active.chart.latest());
+    let v = await view(); const a = await spot(p, 20, 0.5), c = await spot(p, 10, 0.6); await finger(p, [a, c], { hold: 420 }); assert.deepEqual(await view(), v); const cross = await p.evaluate(() => ({ i: assay.active.chart.cross.i, n: assay.active.chart.count, menu: Boolean(document.querySelector('.menu')) })); assert.equal(cross.n - 1 - cross.i, 10, 'the crosshair followed the finger'); assert.equal(cross.menu, false);
+    // Pinching zooms.
+    const cd = p.cdp, mid = await spot(p, 15, 0.5), two = (type, d) => cd.send('Input.dispatchTouchEvent', { type, touchPoints: d === null ? [] : [{ x: mid.x - d, y: mid.y, id: 1 }, { x: mid.x + d, y: mid.y, id: 2 }] }); await two('touchStart', 30); for (const d of [40, 55, 70, 90]) await two('touchMove', d); await two('touchEnd', null); assert.ok((await view())[1] > v[1] * 1.8, 'zoomed in'); await p.evaluate(() => { assay.active.chart.spacing = 9; assay.active.chart.latest(); });
+    // Drawing with one finger: a line by dragging, with the magnifier, then its end moved from well beside the handle.
+    await p.evaluate(() => { assay.setMagnet(false); assay.pickTool('trend'); }); const s0 = await spot(p, 25, 0.35), s1 = await spot(p, 8, 0.7); await finger(p, [s0, s1], { up: false }); await p.waitForTimeout(80); await shot(p, 'touch-loupe'); await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); let [d] = await items(); assert.equal(d.type, 'trend'); const was = d.pts.map((q) => q.p);
+    await finger(p, [{ x: s1.x + 14, y: s1.y + 10 }, { x: s1.x + 14, y: s1.y - 70 }]); [d] = await items(); assert.ok(d.pts[1].p > was[1] && Math.abs(d.pts[0].p - was[0]) < 1e-6, 'a fat finger still catches the end'); const gone = await p.evaluate(() => { const c = assay.active.chart, d = c.draw.items[0]; return c.yOf(d.pts[1].p) + c.over.getBoundingClientRect().top; }); assert.ok(Math.abs(gone - (s1.y - 80)) < 2, `moved by as much as the finger: ${gone - s1.y + 80}`);
+    // A finger that lifts somewhere it was never seen moving to: the line still goes there.
+    await p.evaluate(() => { assay.active.chart.draw.deselect(); assay.pickTool('trend'); }); const j0 = await spot(p, 24, 0.3), j1 = await spot(p, 6, 0.6); await p.evaluate(([a, b]) => { const o = assay.active.chart.over, say = (type, q) => o.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: q.x, clientY: q.y })); say('pointerdown', a); say('pointermove', { x: a.x + 12, y: a.y + 6 }); say('pointerup', b); }, [j0, j1]); d = (await items()).at(-1); const ends = await p.evaluate((d) => { const c = assay.active.chart; return d.pts.map((q) => c.count - 1 - Math.round(c.indexOf(q.t))); }, d); assert.deepEqual(ends, [24, 6]); await p.evaluate(() => { const c = assay.active.chart; c.draw.remove(c.draw.items.at(-1).id); c.draw.select(c.draw.items[0].id); }); [d] = await items();
+    // Not selected, the line lets the chart scroll; one tap selects it, then it moves.
+    await p.evaluate(() => { const c = assay.active.chart; c.draw.deselect(); c.latest(); }); const on = await p.evaluate(() => { const c = assay.active.chart, d = c.draw.items[0], a = c.draw.spot(d.pts[0]), b = c.draw.spot(d.pts[1]), r = c.over.getBoundingClientRect(); return { x: r.left + (a.x + b.x) / 2, y: r.top + (a.y + b.y) / 2 }; }), pts = JSON.stringify(d.pts), r1 = await right(); await finger(p, [on, { x: on.x + 60, y: on.y }]); await p.waitForTimeout(450); assert.equal(JSON.stringify((await items())[0].pts), pts); assert.ok(await right() < r1); await p.evaluate(() => assay.active.chart.latest()); await finger(p, [{ x: on.x, y: on.y + 9 }]); assert.equal(await p.evaluate(() => assay.active.chart.draw.selected), d.id); await shot(p, 'touch-selected'); await p.waitForTimeout(400); await finger(p, [on, { x: on.x, y: on.y + 50 }]); assert.notEqual(JSON.stringify((await items())[0].pts), pts, 'now it moves');
+    // A touch that the phone takes away draws nothing, and the tool stays ready.
+    await p.evaluate(() => { assay.active.chart.draw.deselect(); assay.pickTool('trend'); }); const many = (await items()).length; await finger(p, [await spot(p, 20, 0.3), await spot(p, 15, 0.4)], { up: false }); await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }); assert.deepEqual([(await items()).length, await p.evaluate(() => assay.active.chart.draw.tool)], [many, 'trend']); await p.evaluate(() => assay.pickTool(null));
+    // A level can be set exactly before the finger lifts. A shape with many corners ends with a double tap.
+    await p.evaluate(() => assay.pickTool('hline')); const h0 = await spot(p, 20, 0.3), h1 = await spot(p, 20, 0.5); await finger(p, [h0, h1]); const want = await p.evaluate((y) => { const c = assay.active.chart; return c.pOf(y - c.over.getBoundingClientRect().top); }, h1.y); d = (await items()).at(-1); assert.equal(d.type, 'hline'); assert.ok(Math.abs(d.pts[0].p - want) < 0.2, `${d.pts[0].p} instead of ${want}`);
+    await p.evaluate(() => { assay.active.chart.draw.deselect(); assay.pickTool('polygon'); }); assert.match(await p.textContent('#toasts'), /Tap each corner\. Double-tap to finish/); for (const [k, f] of [[28, 0.2], [18, 0.25], [14, 0.45]]) { await finger(p, [await spot(p, k, f)]); await p.waitForTimeout(380); } const z = await spot(p, 24, 0.55); await finger(p, [z]); await p.waitForTimeout(90); await finger(p, [{ x: z.x + 3, y: z.y + 2 }]); d = (await items()).at(-1); assert.equal(d.type, 'polygon'); assert.equal(d.pts.length, 4);
+    // Double-tapping the price scale fits it again.
+    await p.evaluate(() => { const c = assay.active.chart; c.draw.deselect(); c.squeeze(2); }); const ax = await p.evaluate(() => { const c = assay.active.chart, r = c.over.getBoundingClientRect(); return { x: r.left + c.plotW + 25, y: r.top + 160 }; }); await finger(p, [ax]); await p.waitForTimeout(90); await finger(p, [ax]); assert.equal(await p.evaluate(() => assay.active.chart.manual), null); await p.waitForTimeout(400); assert.equal(await p.$('.menu'), null, 'and opens no menu'); await shot(p, 'touch-done'); calm(p);
+  } finally { await p.stop(); }
+  // Held sideways the chart keeps most of the height.
+  const w = await phone(b, { wide: true }); try { await live(w, 'yahoo'); const f = await w.evaluate(() => [document.querySelector('.cell').clientHeight / innerHeight, document.querySelector('#console').getBoundingClientRect().bottom <= innerHeight + 1, document.documentElement.scrollWidth <= innerWidth]); assert.ok(f[0] > 0.62 && f[1] && f[2], f.join()); await shot(w, 'touch-wide'); calm(w); } finally { await w.stop(); }
+};
+
 if (require.main === module) (async () => {
   const want = process.argv[2] || 'all';
   if (want === 'all') {
-    const names = Object.keys(suites), t0 = Date.now(), codes = await Promise.all(names.map((n) => new Promise((r) => { let out = ''; const c = spawn(process.execPath, [__filename, n], { env: process.env }); c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; }); c.on('close', (k) => { console.log(`${k ? 'FAIL' : 'ok  '} ${n}${k ? `\n${out.split('\n').slice(0, 24).join('\n')}` : ''}`); r(k); }); })));
-    console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(codes.some(Boolean) ? 1 : 0);
+    // The long ones first, and only as many at once as the machine can carry.
+    const long = ['app', 'away', 'scripts', 'link', 'live', 'mt5', 'phone', 'charts'], names = [...long, ...Object.keys(suites).filter((n) => !long.includes(n))], t0 = Date.now(), codes = [];
+    const one = (n) => new Promise((r) => { const t = Date.now(); let out = ''; const c = spawn(process.execPath, [__filename, n], { env: process.env }); c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; }); c.on('close', (k) => { console.log(`${k ? 'FAIL' : 'ok  '} ${n}  ${((Date.now() - t) / 1000).toFixed(0)} s${k ? `\n${out.split('\n').slice(0, 24).join('\n')}` : ''}`); codes.push(k); r(); }); });
+    await Promise.all(Array.from({ length: Math.max(3, require('node:os').cpus().length + 2) }, async () => { while (names.length) await one(names.shift()); }));
+    console.log(`${codes.length} suites, ${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(codes.some(Boolean) ? 1 : 0);
   }
   const b = await chromium.launch(); try { await suites[want](b); } finally { await b.close(); }
   process.exit(0);
 })().catch((e) => { console.error(e.message); console.error((e.stack || '').split('\n').filter((l) => l.includes('ui.cjs')).slice(0, 3).join('\n')); process.exit(1); });
+module.exports = { desktop };

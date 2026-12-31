@@ -1,14 +1,17 @@
 // Starts Assay and joins its parts together.
-import { Emitter, h, debounce, copy, fmt, span, two, readTf, uid, parseTf, tfName, MONTHS } from './util.js';
+import { Emitter, h, debounce, copy, fmt, span, two, now, readTf, uid, parseTf, tfName, touch, MONTHS } from './util.js';
 import { applyCandles, onTheme, watchTheme, SERIES } from './theme.js';
 import { mkt } from './market.js';
-import { addMarket, customMarkets, DEFAULT_STRIPS, market as find } from './catalog.js';
+import { addMarket, allMarkets, customMarkets, DEFAULT_STRIPS, market as find } from './catalog.js';
 import { store } from './store.js';
 import { platform } from './platform.js';
 import { sampleFeed } from './feed/sample.js';
 import { savedFeed } from './feed/saved.js';
 import { yahooFeed, FeedError } from './feed/yahoo.js';
 import { mt5Feed, Bridge } from './feed/mt5.js';
+import { pcFeed } from './feed/pc.js';
+import { PcLink, SHARED } from './link.js';
+import { PhoneHost } from './host.js';
 import { Alerts } from './alerts.js';
 import { TOOLS } from './chart/draw.js';
 import { none } from './chart/chart.js';
@@ -18,19 +21,21 @@ import { marketSearch, studyPicker, studySettings } from './ui/pickers.js';
 import { scriptPanel } from './ui/scripts.js';
 import { Screener } from './ui/screener.js';
 import { settingsDialog, sourceDialog, shortcutsDialog, objectsPanel, tfMenu } from './ui/settings.js';
+import { joinDialog, awayDialog, awayGaps, awayNote, pushNote } from './ui/phone.js';
 import { icon } from './ui/icons.js';
-import { menu, dialog, dialogOpen, toast, closeMenu } from './ui/overlay.js';
+import { menu, dialog, dialogOpen, toast, closeMenu, closeTop, ownLists } from './ui/overlay.js';
 
 const $ = (id) => document.getElementById(id);
 const study = (ref, i, values = {}) => ({ uid: uid(), ref, values, style: {}, color: SERIES[i], hidden: false });
-const DEFAULT_PINS = ['1s', '30s', '1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M', '1Y'];
+const small = Math.min(innerWidth, innerHeight) < 560;
+const DEFAULT_PINS = small ? ['1m', '5m', '15m', '1h', '4h', '1D'] : ['1s', '30s', '1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M', '1Y'];
 
 function starter() {
   const cell = (market, tf, studies, folded = true) => ({ id: uid(), market, tf, type: 'candles', scale: 'lin', spacing: 9, studies, compare: [], sizes: {}, folded });
   return {
     layout: innerWidth > 1100 ? 'lead' : 'one', active: 0, view: 'charts', sync: { cross: true, market: false, tf: false },
     cells: [
-      cell('GOLD', '15m', [study('volume', 0), study('ribbon', 0, { ema_3: 0, ema_4: 0, mark_crosses: false }), study('orderblocks', 1, { blocks_per_side: 2 }), study('fvg', 2, { open_gaps_per_side: 1 }), study('rsi', 3)], false),
+      cell('GOLD', '15m', [study('volume', 0), study('ribbon', 0, { ema_3: 0, ema_4: 0, mark_crosses: false }), study('orderblocks', 1, { blocks_per_side: 2 }), study('fvg', 2, { open_gaps_per_side: 1 }), study('rsi', 3)], small),
       cell('NAS100', '5m', [study('volume', 0), study('vwap', 1), study('structure', 2, { label_the_swings: false })]),
       cell('US500', '1h', [study('volume', 0), study('supertrend', 1)]),
     ],
@@ -40,11 +45,15 @@ function starter() {
 class App extends Emitter {
   constructor() {
     super();
+    this.mkt = mkt; this.book = book;
+    document.documentElement.classList.toggle('touch', touch);
     this.prefs = store.get('prefs', {});
     for (const m of store.get('markets', { list: [] }).list) addMarket(m);
     this.state = this.sound(store.get('layout')) || starter();
     this.strips = store.get('strips', { ids: DEFAULT_STRIPS });
     this.cells = []; this.max = null; this.panelId = null; this.tray = null;
+    // link: the PC this phone takes prices from. host: the phone link of this PC.
+    this.link = null; this.host = null; this.mindAt = 0;
     // The layout is saved once the user changes it, never just because the app opened.
     this.asOpened = JSON.stringify(this.state);
     this.save = debounce(() => { if (JSON.stringify(this.state) !== this.asOpened) { this.asOpened = null; store.set('layout', this.state); } }, 500);
@@ -103,7 +112,7 @@ class App extends Emitter {
     c.chart.on('drawings', () => { if (c === this.active) { this.console?.draw(); this.emit('things'); } });
     return c;
   }
-  tune(c) { const p = this.prefs; c.chart.tz = p.tz || 'local'; c.chart.prefs = { grid: p.grid !== false, days: p.days !== false, countdown: p.countdown !== false }; if (this.console) c.chart.draw.magnet = Boolean(p.magnet); else c.chart.draw.magnet = Boolean(p.magnet); }
+  tune(c) { const p = this.prefs; c.chart.tz = p.tz || 'local'; c.chart.prefs = { grid: p.grid !== false, days: p.days !== false, countdown: p.countdown !== false }; c.chart.draw.magnet = p.magnet ?? touch; }
   tooTight() { const box = $('plates'), places = LAYOUTS[this.state.layout].cells; return this.cells.length > 1 && box.clientWidth > 0 && (Math.min(...places.map((p) => p[2])) * box.clientWidth < 290 || Math.min(...places.map((p) => p[3])) * box.clientHeight < 130); }
   arrange() {
     const box = $('plates'), places = LAYOUTS[this.state.layout].cells;
@@ -146,7 +155,7 @@ class App extends Emitter {
   levels() { for (const c of this.cells) { c.chart.alerts = this.alerts.levels(c.state.market); c.chart.invalidate(); } this.stripsUi?.refresh(); }
 
   // ------------------------------------------------------------ tools
-  pickTool(id) { this.setView('charts'); for (const c of this.cells) c.chart.draw.setTool(c === this.active ? id : null); this.console.draw(); if (id && TOOLS[id].hint) toast(TOOLS[id].hint, { ms: 3500 }); }
+  pickTool(id) { this.setView('charts'); for (const c of this.cells) c.chart.draw.setTool(c === this.active ? id : null); this.console.draw(); if (id && TOOLS[id].hint) toast(touch ? TOOLS[id].hint.replace('Double-click or Enter', 'Double-tap').replace(/Click/g, 'Tap') : TOOLS[id].hint, { ms: 3500 }); }
   toolDone(cell) { if (this.console.keep && cell.chart.draw.tool && !cell.chart.draw.draft?.done) { cell.chart.draw.select(null); return; } if (cell.chart.draw.tool) { cell.chart.draw.tool = null; cell.chart.over.style.cursor = 'default'; } this.console.draw(); }
   setMagnet(on) { for (const c of this.cells) c.chart.draw.magnet = on; this.setPref('magnet', on); this.console.draw(); }
   search(mode, first) { marketSearch(this, mode, first); }
@@ -165,12 +174,12 @@ class App extends Emitter {
     menu({ x: m.cx, y: m.cy }, items);
   }
   async snapshot(how) {
-    const c = this.active, m = find(c.state.market), d = new Date(), pic = c.chart.picture(`${m.label}, ${c.state.tf}`, `${m.name}  ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}${mkt.feed.live ? '' : mkt.feed.id === 'sample' ? '  Made-up prices' : `  Prices saved ${stamp(mkt.feed.savedAt)}`}`), blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
+    const c = this.active, m = find(c.state.market), d = new Date(), pic = c.chart.picture(`${m.label}, ${c.state.tf}`, `${m.name}  ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}${mkt.feed.live ? '' : mkt.from === 'sample' ? '  Made-up prices' : `  Prices saved ${stamp(mkt.feed.savedAt)}`}`), blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
     try {
-      if (how === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Image copied.', { ms: 2000 }); } else { await platform.save(`assay-${m.id.replace(/[^\w-]/g, '')}-${c.state.tf}.png`, blob); toast('Image saved.', { ms: 2000 }); }
+      if (how === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Image copied.', { ms: 2000 }); } else { await platform.save(`assay-${m.id.replace(/[^\w-]/g, '')}-${c.state.tf}.png`, blob); toast(platform.phone ? 'Image saved in Downloads.' : 'Image saved.', { ms: 2500 }); }
     } catch (e) { if (e.code !== 'declined') toast(how === 'copy' ? 'Copying images is not allowed here. Try saving it.' : 'Saving files is not available here.'); }
   }
-  async saveCsv() { const c = this.active; try { await platform.save(`assay-${c.state.market.replace(/[^\w-]/g, '')}-${c.state.tf}.csv`, c.csv()); toast('Numbers saved.', { ms: 2000 }); } catch (e) { if (e.code !== 'declined') toast('Saving files is not available here. The table view lets you copy them.'); } }
+  async saveCsv() { const c = this.active; try { await platform.save(`assay-${c.state.market.replace(/[^\w-]/g, '')}-${c.state.tf}.csv`, c.csv()); toast(platform.phone ? 'Numbers saved in Downloads.' : 'Numbers saved.', { ms: 2500 }); } catch (e) { if (e.code !== 'declined') toast('Saving files is not available here. The table view lets you copy them.'); } }
   dataTable() {
     const c = this.active, b = c.chart.bars, n = b.t.length, from = Math.max(0, n - 300), dg = mkt.info(c.state.market).digits, plots = c.state.studies.flatMap((s) => { const o = c.results.get(s.uid)?.out; return o && !s.hidden ? o.plots.filter((p) => p.legend && !p.offset).map((p) => [`${o.short} ${p.name === o.name || p.name === 'EMA' ? '' : p.name}`.trim(), p.values, o.pane === 'price' ? dg : o.digits ?? 2]) : []; });
     const rows = [];
@@ -207,13 +216,14 @@ class App extends Emitter {
   count() { const el = $('head-bell'), n = this.alerts?.unread || 0; if (!el) return; el.querySelector('.count')?.remove(); if (n) el.append(h('span', { class: 'count' }, n > 9 ? '9+' : String(n))); if (platform.desktop) platform.desktop.app.dock.setBadge(n ? String(n) : '').catch(() => {}); }
   status() {
     if (!this.pill) return;
-    const f = mkt.feed, e = mkt.error, id = this.active?.state.market, lag = id ? mkt.lag(id) : null, shut = id && mkt.quotes.get(id)?.open === false, t = this.pill.lastChild;
-    this.pill.className = `source ${e ? 'bad' : f.live ? 'live' : 'fake'}`;
-    t.replaceChildren(e ? e.message : f.live ? f.name : f.id === 'sample' ? 'Made-up prices, not real' : `Not live. Saved ${stamp(f.savedAt)}`, !e && f.live && (lag !== null || shut) ? h('span', { class: 'dim' }, shut ? '  market closed' : lag < 60 ? '  live' : `  ${span(lag)} old`) : '');
+    const f = mkt.feed, e = mkt.error, from = mkt.from, id = this.active?.state.market, lag = id ? mkt.lag(id) : null, shut = id && mkt.quotes.get(id)?.open === false, t = this.pill.lastChild;
+    this.pill.className = `source ${e ? 'bad' : f.live ? 'live' : f.id === 'wait' ? '' : 'fake'} ${platform.phone && !e ? 'brief' : ''}`;
+    t.replaceChildren(e ? e.message : f.live ? (platform.phone && f.short) || f.name : f.id === 'wait' ? 'Connecting' : from === 'sample' ? 'Made-up prices, not real' : `Not live. Saved ${stamp(f.savedAt)}`, !e && f.live && (lag !== null || shut) ? h('span', { class: 'dim' }, shut ? '  market closed' : lag < 60 ? '  live' : `  ${span(lag)} old`) : '');
   }
 
   // ------------------------------------------------------------ prices
   async connect() {
+    if (platform.phone) { this.phoneStart(); return; }
     if (this.prefs.source === 'sample') this.useSource('sample'); else if (platform.proxy && this.prefs.source !== 'saved') this.useSource(this.prefs.source || 'yahoo').catch(() => {});
     platform.on('change', () => this.status());
     platform.on('desktop', () => this.desktop());
@@ -221,6 +231,10 @@ class App extends Emitter {
   }
   async useSource(id) {
     const old = mkt.feed;
+    if (platform.phone && id !== 'sample') {
+      if (id === 'pc') mkt.setFeed(pcFeed(this.link, await this.link.hi(6))); else mkt.setFeed(yahooFeed(platform.fetcher()));
+      this.setPref('source', id); this.console.draw(); this.readout.draw(); return;
+    }
     if (id === 'sample' || id === 'saved') { mkt.setFeed(id === 'saved' ? savedFeed() : sampleFeed()); old.close?.(); this.setPref('source', id); this.console.draw(); return; }
     if (platform.inApp && await platform.allowed() !== 'granted') {
       const r = await platform.request(['full-access']);
@@ -237,6 +251,9 @@ class App extends Emitter {
     d.app.dock.setIcon(c.toDataURL('image/png')).catch(() => {});
     d.window.setOptions({ width: 1480, height: 920, minWidth: 420, minHeight: 480 }).catch(() => {});
     d.Menu.setApplicationMenu([{ role: 'editMenu' }, { label: 'Chart', submenu: [{ label: 'Find a market', accelerator: 'CmdOrCtrl+K', click: () => this.search() }, { label: 'Add a study', accelerator: 'CmdOrCtrl+I', click: () => this.studies() }, { label: 'New alert', accelerator: 'CmdOrCtrl+Shift+A', click: () => this.alerts.create() }] }]).catch(() => {});
+    this.host = new PhoneHost(this);
+    this.host.on('unsent', (x) => toast(`${x.title}. ntfy.sh could not be reached.`, { title: 'Not sent to your phone', ms: 15000 }));
+    if (this.host.own.on && await platform.allowed() === 'granted') this.host.start().catch((e) => toast(e.message, { title: 'Your phone cannot connect' }));
     const want = this.prefs.source || 'yahoo';
     if (want === 'sample' || want === 'saved') return;
     const go = () => this.useSource(want).then(() => this.trayUpdate(true)).catch((e) => { sourceDialog(this); toast(e.message); });
@@ -250,6 +267,102 @@ class App extends Emitter {
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.scale(0.25, 0.25); drawIcon(g, true);
     const line = (id) => { const q = mkt.quotes.get(id); return q ? `${find(id).label}  ${fmt(q.price, mkt.info(id).digits)}  ${fmt(q.pct, 2)}%` : null; }, rows = this.strips.ids.slice(0, 6).map(line).filter(Boolean);
     platform.desktop.tray.set({ icon: c.toDataURL('image/png'), iconIsTemplate: platform.os === 'darwin', toolTip: rows[0]?.slice(0, 98) || 'Assay', menu: [...rows.map((label, i) => ({ label, click: () => { platform.desktop.window.show().catch(() => {}); this.show(this.strips.ids[i]); } })), { type: 'separator' }, { label: 'Show Assay', click: () => platform.desktop.window.show().catch(() => {}) }] }).catch(() => {});
+  }
+
+  // ------------------------------------------------------------ on a phone
+  phoneStart() {
+    const p = platform.phone;
+    p.on('away', () => this.rest(true)); p.on('back', () => this.rest(false));
+    p.on('beat', async () => { try { await this.alerts.beat(); } catch (e) { console.warn('Alert check:', e); } p.raw.rest(JSON.stringify(this.restNote())); });
+    p.on('show', (x) => { const m = allMarkets().find((y) => y.id === x.market); if (m) this.show(m.id, x.tf ? readTf(x.tf) : null); });
+    p.on('stopped', () => { this.setPref('bg', false); this.alerts.refresh(); });
+    p.on('state', () => this.alerts.emit('change'));
+    window.assayBack = () => this.back();
+    ownLists();
+    const look = () => p.raw.look(document.documentElement.dataset.mode === 'dark');
+    onTheme(look); look();
+    if (p.state.away) this.rest(true);
+    this.joinPc();
+    mkt.on('clock', () => this.mindPc());
+    const want = this.prefs.source;
+    if (want === 'sample') this.useSource('sample');
+    else if (want === 'pc' && this.link && !mkt.quiet) this.link.hi(3).then((hi) => mkt.setFeed(pcFeed(this.link, hi)), () => mkt.setFeed(yahooFeed(platform.fetcher())));
+    else mkt.setFeed(yahooFeed(platform.fetcher()));
+    p.raw.ready();
+  }
+  // The app went to the back or came to the front. In the back only the alerts keep working.
+  rest(on) {
+    for (const m of [mkt, this.alerts.side]) if (m) { if (on) m.quiet = true; else m.wake(); }
+    if (on) { this.save.flush(); store.push.flush(); return; }
+    this.mindAt = 0; this.readout.draw(); for (const c of this.cells) c.chart.invalidate();
+  }
+  // What the phone's small permanent note says, and in how many seconds to look again.
+  restNote() {
+    const m = this.alerts.m, live = this.alerts.list.filter((a) => a.active), d = new Date(m.okAt * 1000), shut = live.length > 0 && live.every((a) => m.quotes.get(a.market)?.open === false);
+    return { text: !m.okAt ? 'No connection yet' : m.error ? `No answer since ${two(d.getHours())}:${two(d.getMinutes())}` : `${shut ? 'Market closed. ' : ''}Checked at ${two(d.getHours())}:${two(d.getMinutes())}`, next: shut ? 300 : 60 };
+  }
+  // The phone's back button closes the top thing first. Returns whether there was one.
+  back() {
+    const c = this.active, L = c.chart.draw;
+    if (closeTop()) return true;
+    if (this.panelId) { this.closePanel(); return true; }
+    if (this.state.view !== 'charts') { this.setView('charts'); return true; }
+    if (L.cancel()) return true;
+    if (c.replay || c.chart.pick) { c.exitReplay(); this.console.draw(); return true; }
+    if (L.selected) { L.deselect(); return true; }
+    if (c.chart.cross) { c.chart.clearCross(); return true; }
+    if (this.max) { this.maximize(this.max); return true; }
+    return false;
+  }
+  // After setting an alert that this phone has to watch: is it allowed to?
+  awayCheck() { if (platform.phone && this.prefs.bg !== false && awayGaps().length && !this.prefs.awayAsked) { this.setPref('awayAsked', true); awayDialog(this); } }
+  awayNote() { return platform.phone ? awayNote(this) : null; }
+  pushNote() { return platform.phone && this.link ? pushNote(this) : null; }
+
+  // ---------- the PC this phone is connected to ----------
+  keepPc(pc) { try { localStorage.setItem('assay:pc', JSON.stringify(pc)); } catch { /* storage is off */ } }
+  joinPc(pc) {
+    if (pc) this.keepPc(pc); else { try { pc = JSON.parse(localStorage.getItem('assay:pc')); } catch { /* unreadable */ } }
+    if (!pc) return;
+    const k = this.link = new PcLink((x) => platform.phone.net(x), pc);
+    k.on('alerts', (fresh) => { this.alerts.fromPc(fresh); this.levels(); this.count(); });
+    k.on('reach', () => this.alerts.emit('change'));
+    const met = k.on('news', () => { met(); pc.met = true; this.keepPc(pc); });
+    // The first time the PC's work wins, but nothing drawn or added on the phone is lost.
+    const both = (key, mine, theirs) => { const more = (mine[key] || []).filter((x) => !(theirs[key] || []).some((y) => y.id === x.id)); return more.length ? { ...theirs, [key]: [...(theirs[key] || []), ...more] } : null; };
+    store.connect(k.collection, { share: SHARED, first: !pc.met, join: (id, mine, theirs) => (id.startsWith('draw-') ? both('items', mine, theirs) : id === 'markets' ? both('list', mine, theirs) : null) });
+    this.mindAt = 0;
+  }
+  forgetPc() { store.disconnect(); this.link = null; try { localStorage.removeItem('assay:pc'); } catch { /* storage is off */ } if (this.prefs.source === 'pc') this.useSource('yahoo'); this.alerts.refresh(); this.levels(); }
+  // The router may have given the PC a new address: call out, and see who knows our code.
+  async seekPc(k) {
+    let at = null;
+    for (const x of await platform.phone.find()) {
+      if (x.host === k.pc.host && x.port === k.pc.port) continue;
+      // One that has this PC's name but refuses the code will do if none takes it: asked again there, it says why.
+      try { await new PcLink(k.net, { ...k.pc, host: x.host, port: x.port }).hi(3); at = x; break; } catch (e) { if (e.code === 'code' && x.name === k.pc.name) at = at || x; }
+    }
+    if (at) { k.pc.host = at.host; k.pc.port = at.port; this.keepPc(k.pc); this.mindAt = 0; }
+  }
+  // Keeps up with the PC. Out of its reach the phone shows Yahoo's prices and keeps looking for it.
+  async mindPc() {
+    const k = this.link, t = now(), on = mkt.feed.id === 'pc';
+    if (!k || this.minding || mkt.quiet || t - this.mindAt < (k.up || on ? 3 : 12)) return;
+    this.minding = true; this.mindAt = t;
+    try {
+      await k.news(); k.missed = 0;
+      if (this.link !== k || this.prefs.source !== 'pc' || (on && mkt.feed.gen === k.feed.gen)) return;
+      const hi = await k.hi();
+      mkt.setFeed(pcFeed(k, hi)); this.console.draw();
+      if (!on) toast(`Showing ${mkt.feed.name}.`, { ms: 3500 });
+    } catch (e) {
+      const code = e.code === 'code';
+      if (code && !k.told) { k.told = true; toast(e.message, { ms: 9000, label: 'Connect', action: () => joinDialog(this) }); }
+      if (!code) { k.missed = (k.missed || 0) + 1; if (k.missed % 4 === 2) await this.seekPc(k); }
+      if (mkt.feed.id !== 'pc' || (!code && now() - mkt.okAt < 9)) return;
+      mkt.setFeed(yahooFeed(platform.fetcher())); this.console.draw();
+      if (!code) toast(`${k.pc.name} is out of reach. Showing Yahoo prices until it is back.`, { ms: 8000 });
+    } finally { this.minding = false; }
   }
 
   // Work saved from another window arrived.
