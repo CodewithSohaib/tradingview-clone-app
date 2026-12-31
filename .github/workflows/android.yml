@@ -20,7 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: '11, never updated', api: 30, image: 'system-images;android-30;google_apis;x86_64' }
           - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64' }
+          - { name: '15', api: 35, image: 'system-images;android-35;google_apis;x86_64' }
           - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64' }
     steps:
       - uses: actions/checkout@v5
@@ -49,7 +51,7 @@ jobs:
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
           node test/android.cjs
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: 'opens on|crashed' }
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true

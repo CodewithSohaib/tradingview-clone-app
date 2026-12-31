@@ -136,13 +136,14 @@ export class Alerts extends Emitter {
   }
 
   fire(a, text, price) {
+    const late = this.late(a), more = [a.note, late > 240 ? `The price is ${span(late)} old` : ''].filter(Boolean).join('. ');
     const again = a.repeat === 'every', x = { ...a, fired: now(), active: again, seen: a.seen || now(), problem: undefined };
     store.set(`alert-${a.id}`, x);
     store.set('alertlog', { items: [{ at: now(), text, note: a.note || '', market: a.market, tf: a.tf || null, price }, ...this.log].slice(0, 200) });
     // With the phone app closed, Android does the ringing.
-    if (!mkt.quiet) toast(a.note || 'Alert', { title: text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(a.market, a.tf) });
+    if (!mkt.quiet) toast(more || 'Alert', { title: text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(a.market, a.tf) });
     if (!mkt.quiet && this.app.prefs.sound !== false) this.ring();
-    const say = { title: text, text: a.note || '', market: a.market, tf: a.tf };
+    const say = { title: text, text: more, market: a.market, tf: a.tf };
     platform.notify(say); this.app.host?.alerted(say);
     this.unread = (this.unread || 0) + 1;
     this.refresh();
@@ -169,9 +170,10 @@ export class Alerts extends Emitter {
   // ---------- words ----------
   // Which prices an alert follows: its own market data, or null when the PC is out of reach.
   data(a) { return !a.pc ? this.m : mkt.feed.id === 'pc' ? mkt : null; }
+  late(a) { const m = this.data(a); return m?.feed.live ? m.lag(a.market) || 0 : 0; }
   lateNote(a) {
-    const m = this.data(a), late = m?.feed.live ? m.lag(a.market) || 0 : 0;
-    return late > 240 ? ` ${m.feed.name} is about ${span(late)} late with this market, so the alert is too.` : '';
+    const late = this.late(a);
+    return late > 240 ? ` ${this.data(a).feed.name} is about ${span(late)} late with this market, so the alert is too.` : '';
   }
   careNote(pc) {
     if (pc) return `${this.app.link.pc.name} watches this and stays on it when you leave. It has to be on, with Assay open.`;

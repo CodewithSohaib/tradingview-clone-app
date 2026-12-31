@@ -116,7 +116,9 @@ export class Readout {
     const old = mkt.feed.live ? mkt.lag(c.state.market) : null;
     if (!mkt.feed.live && !c.replay) { const d = new Date((mkt.feed.savedAt || 0) * 1000); a = mkt.from === 'sample' ? 'Made-up price' : mkt.from === 'wait' ? 'Connecting' : 'Not live'; b = mkt.from === 'sample' ? 'Test data, not the real market' : mkt.feed.savedAt ? `Real price, saved ${d.getDate()} ${MONTHS[d.getMonth()]} at ${two(d.getHours())}:${two(d.getMinutes())}` : ''; } else if (c.replay) { a = 'Replay'; b = 'Live prices are paused here'; } else if (q?.open === false) { a = 'Market closed'; b = q.time ? `Last price ${span(t - q.time)} ago` : ''; } else if (old > 180) { a = `${span(old)} old`; b = `${mkt.feed.name} is late with this price`; } else if (left) { a = left; b = `until this ${c.state.tf} bar closes`; } else if (q?.time) { a = ''; b = `Last price ${span(t - q.time)} ago`; }
     const k = a + b;
-    this.clock.classList.toggle('fake', !mkt.feed.live && mkt.from !== 'wait');
+    // An old price must never pass for a live one, so a narrow window keeps this line too.
+    const fake = !mkt.feed.live && mkt.from !== 'wait';
+    this.clock.classList.toggle('fake', fake); this.clock.classList.toggle('say', fake || (!c.replay && (q?.open === false || old > 180)));
     if (k !== this.key) { this.key = k; this.clock.replaceChildren(a ? h('b', null, a) : '', b); }
   }
 }

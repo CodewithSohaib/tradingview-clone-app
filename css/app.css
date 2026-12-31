@@ -352,12 +352,15 @@ input::-webkit-search-cancel-button { filter: grayscale(1); }
 code { font: 13px ui-monospace, "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
 
 /* ---------- a narrow stage: small window or open side panel ---------- */
-@container stage (max-width: 1000px) { .clock:not(.fake) { display: none; } #readout { column-gap: 16px; grid-template-columns: auto auto minmax(120px, 1fr) auto; } .big .num-big { font-size: 34px; } }
+@container stage (max-width: 1000px) {
+  #readout { column-gap: 16px; grid-template-columns: auto auto minmax(120px, 1fr); row-gap: 6px; } .big .num-big { font-size: 34px; }
+  .clock:not(.say) { display: none; }
+  .clock.say { grid-column: 1 / -1; text-align: left; display: flex; gap: 8px; align-items: baseline; white-space: normal; } .clock b { display: inline; white-space: nowrap; }
+}
 @container stage (max-width: 760px) {
-  #readout { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+  #readout { grid-template-columns: auto minmax(0, 1fr); }
   .big { justify-content: flex-end; }
   .range { grid-column: 1 / -1; max-width: none; } .range small { display: none; }
-  .clock.fake { grid-column: 1 / -1; text-align: left; display: flex; gap: 8px; align-items: baseline; } .clock b { display: inline; }
 }
 @container stage (max-width: 460px) { .who h1 { font-size: 19px; } .big { gap: 8px; flex-wrap: wrap; } .big .num-big { font-size: 28px; } .big .move { font-size: 14px; } }
 
