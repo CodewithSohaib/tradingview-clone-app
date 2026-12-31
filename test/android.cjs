@@ -167,6 +167,13 @@ const life = () => adb('logcat', '-d', '-b', 'events,system').split('\n').filter
     quit(); await sleep(5000); sh(`am start -W -n ${PKG}/.MainActivity --es standIn ''`); await attach(); await js(() => { assay.useSource('yahoo'); assay.active.setMarket('GOLD'); }); await page.waitForFunction(() => assay.active.chart.count > 100 && assay.mkt.quotes.get('GOLD')?.price, null, { timeout: 30000 }); await sleep(2500); await shot('real-yahoo');
     console.log(`      the real Yahoo: ${JSON.stringify(await js(() => { const q = assay.mkt.quotes.get('GOLD'), c = assay.active.chart; return { price: q.price, minutesOld: Math.round((Date.now() / 1000 - q.time) / 60), bars: c.count, lastBar: new Date(c.bars.t.at(-1) * 1000).toISOString(), eurusd: assay.mkt.quotes.get('EURUSD')?.price }; }))}`);
   } catch (e) { console.log(`      the real Yahoo did not answer here: ${await js(() => assay.mkt.error?.message).catch(() => '')} ${e.message.split('\n')[0]}`); await shot('real-yahoo-failed'); }
+  // The build people install: no way in for a debugger, no stand-in for Yahoo, real prices.
+  const real = path.join(__dirname, '../android/build/assay.apk');
+  if (fs.existsSync(real)) await step('the release build opens on real prices', async () => {
+    quit(); adb('uninstall', PKG); adb('install', real); const before = state.hits.length; start(); let words = '';
+    await until('prices', () => { words = ui().replace(/<node [^>]*?text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*>/g, '$1 $2 | ').replace(/<[^>]+>/g, ''); return /GOLD/.test(words) && /Yahoo/.test(words) && /\d,\d{3}\.\d/.test(words) && !/Not live/.test(words); }, 60000).catch((e) => { throw new Error(`${e.message}; there is: ${words.slice(0, 400)}`); });
+    await sleep(4000); await shot('release'); console.log(`      gold there: ${/GOLD[^|]*\|?[^\d]*(\d,\d{3}\.\d)/.exec(words)?.[1]}`); assert.equal(state.hits.length, before, 'asks the real Yahoo only'); assert.throws(() => sh(`run-as ${PKG} id`)); assert.doesNotMatch(sh('cat /proc/net/unix'), new RegExp(`webview_devtools_remote_${pid()}\\b`));
+  });
   await step('nothing crashed and the page logged no errors', async () => {
     const said = adb('logcat', '-d').split('\n').filter((l) => / E AssayPage/.test(l) && !/403|404/.test(l)), lost = losses(); for (const l of lost.filter((l) => !told.has(l.id))) console.log(`      process ${l.id} ended:\n      ${l.lines.join('\n      ')}`);
     assert.deepEqual(said, []); assert.deepEqual(lost.map((l) => l.id), [], 'no process of Assay ended by itself');
