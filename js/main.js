@@ -23,7 +23,7 @@ import { Screener } from './ui/screener.js';
 import { settingsDialog, sourceDialog, shortcutsDialog, objectsPanel, tfMenu } from './ui/settings.js';
 import { joinDialog, awayDialog, awayGaps, awayNote, pushNote } from './ui/phone.js';
 import { icon } from './ui/icons.js';
-import { menu, dialog, dialogOpen, toast, closeMenu, closeTop } from './ui/overlay.js';
+import { menu, dialog, dialogOpen, toast, closeMenu, closeTop, ownLists } from './ui/overlay.js';
 
 const $ = (id) => document.getElementById(id);
 const study = (ref, i, values = {}) => ({ uid: uid(), ref, values, style: {}, color: SERIES[i], hidden: false });
@@ -278,6 +278,7 @@ class App extends Emitter {
     p.on('stopped', () => { this.setPref('bg', false); this.alerts.refresh(); });
     p.on('state', () => this.alerts.emit('change'));
     window.assayBack = () => this.back();
+    ownLists();
     const look = () => p.raw.look(document.documentElement.dataset.mode === 'dark');
     onTheme(look); look();
     if (p.state.away) this.rest(true);

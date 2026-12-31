@@ -38,6 +38,18 @@ export function menu(at, items, { width } = {}) {
   return close;
 }
 
+// Lists of a <select> drawn by the page itself instead of the phone: they match the rest.
+export function ownLists() {
+  document.addEventListener('mousedown', (e) => {
+    const s = e.target.closest?.('select');
+    if (!s || s.disabled) return;
+    e.preventDefault();
+    const pick = (o) => ({ label: o.textContent, on: o.selected, disabled: o.disabled, action: () => { if (s.value === o.value) return; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } });
+    menu(s, [...s.children].flatMap((x) => (x.tagName === 'OPTGROUP' ? [{ caption: x.label }, ...[...x.children].map(pick)] : [pick(x)])), { width: s.offsetWidth });
+    document.querySelector('.menu button.on')?.scrollIntoView({ block: 'center' });
+  }, true);
+}
+
 // ---------- dialog ----------
 const stack = [];
 export const dialogOpen = () => stack.length > 0;

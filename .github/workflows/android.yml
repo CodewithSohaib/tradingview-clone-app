@@ -20,16 +20,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: '14 no 1', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-1' }
-          - { name: '14 no 2', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-2' }
-          - { name: '14 no 3', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-3' }
-          - { name: '14 no 4', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-4' }
-          - { name: '14 no 5', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-5' }
+          - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64' }
+          - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64' }
+          - { name: '14 again', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-2' }
+          - { name: '14 without the fix', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-3', unfix: yes, steps: 'opens on|new colours|crashed' }
+          - { name: '16 without the fix', api: 36, image: 'system-images;android-36;google_apis;x86_64', more: '-3', unfix: yes, steps: 'opens on|new colours|crashed' }
     steps:
       - uses: actions/checkout@v5
       - name: Build the app
         run: |
           mkdir -p shots
+          if [ -n '${{ matrix.unfix }}' ]; then sed -i '/new WebView(a).destroy()/d' android/java/io/github/codewithsohaib/assay/Page.java; grep -c 'destroy()' android/java/io/github/codewithsohaib/assay/Page.java; fi
           android/build.sh debug
           android/build.sh unsigned && cp android/build/assay-unsigned.apk shots/
       - name: Start a virtual phone
@@ -51,7 +52,7 @@ jobs:
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
           node test/android.cjs
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: 'opens on|touch|asleep|tap on the alert|swiped|typing|back closes|crashed' }
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: '${{ matrix.steps }}' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true
@@ -60,7 +61,7 @@ jobs:
         run: |
           cd shots; python3 -c "import glob; from PIL import Image; [Image.open(f).convert('RGB').reduce(3).save(f[:-4] + '.jpg', quality=72) for f in glob.glob('*.png')]" || true
           echo "PICTURES-START"; tar czf - *.jpg | base64 -w 4000; echo "PICTURES-END"
-          if [ '${{ matrix.api }}' = 36 ]; then sha256sum assay-unsigned.apk; echo "APK-START"; base64 -w 4000 assay-unsigned.apk; echo "APK-END"; fi
+          if [ '${{ matrix.api }}${{ matrix.unfix }}' = 36 ]; then sha256sum assay-unsigned.apk; echo "APK-START"; base64 -w 4000 assay-unsigned.apk; echo "APK-END"; fi
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: 'phone-${{ matrix.api }}${{ matrix.more }}', path: shots, retention-days: 7 }

@@ -76,6 +76,7 @@ final class Page {
     private volatile MainActivity screen;
     private volatile boolean away = true;
     private WebView web;
+    private MainActivity known;
     private boolean ready, beatDue;
 
     static Page get(Context c) { if (one == null) one = new Page(c.getApplicationContext()); return one; }
@@ -125,6 +126,10 @@ final class Page {
         boolean fresh = web == null;
         screen = a; away = false;
         face.setBaseContext(a);
+        // When the phone changes its colours or wallpaper, Android rebuilds the screen with resources that lack
+        // the WebView's own, and the next list or colour picker of the page would crash. Any new WebView adds them again.
+        if (!fresh && known != a) try { new WebView(a).destroy(); } catch (RuntimeException e) { Log.w("Assay", "WebView resources: " + e); }
+        known = a;
         if (fresh) make();
         unhook();
         a.box.addView(web, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -140,7 +145,7 @@ final class Page {
         tell("away", "null");
         main.postDelayed(this::settle, 700);
     }
-    void gone(MainActivity a) { if (screen == a) screen = null; }
+    void gone(MainActivity a) { if (screen == a) screen = null; if (known == a) known = null; }
     /** Out of sight. An attached page would count as hidden and be slowed down, a detached one keeps its pace. */
     void settle() {
         if (!away || web == null) return;
