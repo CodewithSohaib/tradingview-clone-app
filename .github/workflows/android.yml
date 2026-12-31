@@ -45,18 +45,18 @@ jobs:
       - name: Try the app on it
         run: |
           npm install --no-save --silent playwright@1.63
-          python3 -m pip install --quiet numpy --break-system-packages
+          python3 -m pip install --quiet numpy pillow --break-system-packages
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
           node test/android.cjs
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: 'opens|touch|typing|sideways|MetaTrader|ntfy|crashed' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true
       - name: Send the pictures through the log
         if: always()
         run: |
-          cd shots; for f in *.png; do ffmpeg -loglevel error -y -i "$f" -vf scale=360:-1 -q:v 6 "${f%.png}.jpg" || true; done
+          cd shots; python3 -c "import glob; from PIL import Image; [Image.open(f).convert('RGB').reduce(3).save(f[:-4] + '.jpg', quality=72) for f in glob.glob('*.png')]" || true
           echo "PICTURES-START"; tar czf - *.jpg | base64 -w 4000; echo "PICTURES-END"
           if [ '${{ matrix.api }}' = 36 ]; then sha256sum assay-unsigned.apk; echo "APK-START"; base64 -w 4000 assay-unsigned.apk; echo "APK-END"; fi
       - uses: actions/upload-artifact@v6

@@ -31,7 +31,8 @@ public final class WatchService extends Service {
 
     private static SharedPreferences kept(Context c) { return c.getSharedPreferences("watch", MODE_PRIVATE); }
     static boolean wanted(Context c) { return kept(c).getBoolean("on", false); }
-    static boolean running() { return live != null; }
+    /** Puts the note up again: Android drops it while notifications are not allowed yet. */
+    static void renew() { if (live != null) live.show(); }
 
     /** The page says how many alerts it wants watched. */
     static void set(Context c, boolean on, int n) {

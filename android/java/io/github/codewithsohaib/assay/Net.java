@@ -84,7 +84,8 @@ final class Net extends InputStream {
 
     @Override public int read() throws IOException { byte[] b = new byte[1]; return read(b, 0, 1) < 0 ? -1 : b[0] & 255; }
     @Override public int read(byte[] b, int from, int n) throws IOException { if (in == null) in = ask(); return in.read(b, from, n); }
-    @Override public void close() { if (link != null) link.disconnect(); }
+    /** Closing the answer, not the line, lets the next request to Yahoo reuse the connection. */
+    @Override public void close() { try { if (in != null) in.close(); } catch (IOException e) { if (link != null) link.disconnect(); } }
 
     /** Addresses that exist only inside a home, an office or a private network such as Tailscale. */
     private static boolean home(InetAddress a) {

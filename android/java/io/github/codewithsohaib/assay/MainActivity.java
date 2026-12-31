@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
             else startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me), BATTERY);
         } catch (ActivityNotFoundException e) { Page.get(this).tell("state", Page.get(this).state()); }
     }
-    @Override public void onRequestPermissionsResult(int code, String[] names, int[] ok) { Page.get(this).tell("state", Page.get(this).state()); }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] ok) { WatchService.renew(); Page.get(this).tell("state", Page.get(this).state()); }
     void pick(ValueCallback<Uri[]> to) {
         if (files != null) files.onReceiveValue(null);
         files = to;
@@ -151,7 +151,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int code, int result, Intent i) {
         Page p = Page.get(this);
         if (code == PICK && files != null) { files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, i)); files = null; }
-        if (code == NOTES || code == BATTERY) p.tell("state", p.state());
+        if (code == NOTES || code == BATTERY) { WatchService.renew(); p.tell("state", p.state()); }
         if (code == SAVE) {
             boolean ok = false;
             if (result == RESULT_OK && i != null && i.getData() != null) try (OutputStream o = getContentResolver().openOutputStream(i.getData())) { o.write(data); ok = true; } catch (Exception e) { /* reported below */ }
