@@ -42,6 +42,6 @@ There is no build step for the page and nothing to install.
 | Android app | `android/build.sh debug` (needs the Android SDK and a JDK) |
 | Android tests | `node test/android.cjs` with a phone or emulator on adb |
 
-GitHub builds the Android app and tries it on emulators for every change. To let it also publish signed updates, add the signing key as a repository secret named `ASSAY_KEY`; `android/build.sh` describes the format.
+GitHub builds the Android app and tries it on emulators for every change. It puts the signed app under Releases once the signing key is saved as a repository secret named `ASSAY_KEY`; `android/build.sh` describes the format.
 
 The fonts in `android/fonts` are Inter and Inter Tight, under the SIL Open Font License.
