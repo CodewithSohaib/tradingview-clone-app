@@ -69,7 +69,7 @@ export class PcLink extends Emitter {
   get collection() {
     return {
       onSnapshot: (next) => { this.next = next; if (!this.first) this.tell([]); return () => { this.next = null; }; },
-      doc: () => ({ set: (d) => this.put(d), delete: (id) => this.put({ id, at: Date.now(), json: null }) }),
+      doc: () => ({ set: (d) => this.put(d), delete: (id) => this.put({ id, at: Math.max(Date.now(), (this.docs.get(id)?.at || 0) + 1), json: null }) }),
     };
   }
   tell(gone) { this.next?.({ metadata: { fromCache: false }, docs: [...this.docs.values()].map((d) => ({ id: safe(d.id), data: () => d })), docChanges: () => gone.map((id) => ({ type: 'removed', doc: { data: () => ({ id }) } })) }); }

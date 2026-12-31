@@ -23,18 +23,20 @@ class Store extends Emitter {
   ids(prefix) { return [...this.docs.keys()].filter((k) => k.startsWith(prefix) && this.docs.get(k).data !== null); }
   all(prefix) { return this.ids(prefix).map((k) => this.docs.get(k).data); }
   keep(id) { try { localStorage.setItem(KEY + id, JSON.stringify(this.docs.get(id))); } catch { this.saved = false; } }
+  // An edit is newer than what it replaces, even when that came from a device whose clock runs ahead.
+  after(old) { return Math.max(Date.now(), (old?.at || 0) + 1); }
   set(id, data) {
     const old = this.docs.get(id), next = JSON.stringify(data);
     if (old && JSON.stringify(old.data) === next) return;
     // First made on this device before the shared copy answered: that copy, if any, wins.
     if (!old && !this.ready) this.born.add(id);
-    this.docs.set(id, { at: Date.now(), data: JSON.parse(next), synced: old?.synced });
+    this.docs.set(id, { at: this.after(old), data: JSON.parse(next), synced: old?.synced });
     this.keep(id); this.dirty.add(id); this.push();
   }
   del(id) {
     const old = this.docs.get(id);
     if (!old || old.data === null) return;
-    this.docs.set(id, { at: Date.now(), data: null, synced: old.synced });
+    this.docs.set(id, { at: this.after(old), data: null, synced: old.synced });
     this.keep(id); this.dirty.add(id); this.push();
   }
   clear() { for (const id of [...this.docs.keys()]) this.del(id); }
@@ -69,7 +71,7 @@ class Store extends Emitter {
           const mine = this.docs.get(d.id);
           if (!this.ready && this.born.has(d.id)) {
             const theirs = JSON.parse(d.json), both = mine && mine.data !== null ? join(d.id, mine.data, theirs) : null;
-            this.docs.set(d.id, { at: both ? Date.now() : d.at, data: both || theirs, synced: true }); this.keep(d.id); changed.push(d.id);
+            this.docs.set(d.id, { at: both ? this.after(d) : d.at, data: both || theirs, synced: true }); this.keep(d.id); changed.push(d.id);
             if (both) this.dirty.add(d.id); else this.dirty.delete(d.id);
             continue;
           }

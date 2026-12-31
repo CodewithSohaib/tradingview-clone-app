@@ -49,7 +49,7 @@ jobs:
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
           node test/android.cjs
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: 'opens on|typing|sideways|MetaTrader|outside|ntfy|crashed' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true

@@ -237,6 +237,8 @@ export class DrawLayer {
     const g = this.grab;
     this.grab = null;
     if (cancelled && g?.before) { Object.assign(g.d, g.before); this.chart.invalidate(); return; }
+    // The phone took the touch away, for its back gesture for example: draw nothing and keep the tool ready.
+    if (cancelled && this.draft && !this.draft.done) { if (g?.kind === 'brush' || this.draft.pts.length <= 2) this.draft = null; this.chart.invalidateOver(); return; }
     if (g?.kind === 'brush') { if (this.draft.pts.length > 2) this.finish(this.draft); else this.draft = null; this.chart.invalidateOver(); return; }
     if (g?.kind === 'place' && this.draft && this.press) {
       // Dragging works as well as clicking twice.
