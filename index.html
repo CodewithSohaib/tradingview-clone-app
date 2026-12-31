@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assay charts</title>
+<meta name="claude:search" content="Assay is a trading chart desk for gold, stock indices and forex. Draw on candle charts with over 70 tools, add volume profiles and studies such as fair value gaps, order blocks, absorption and EMA ribbons, write your own indicator scripts, set price alerts, watch several charts at once and screen markets. Steel, black, white and red, with market strips on the left and one tool console along the bottom. Also called a charting platform, technical analysis terminal or stock chart app.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications", "menu-bar"]}</script>
+<script>
+(() => {
+  const root = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)');
+  const set = () => {
+    let own = null;
+    try { own = localStorage.getItem('assay:look'); } catch { /* storage is off */ }
+    root.dataset.mode = own === 'dark' || own === 'light' ? own : root.dataset.theme === 'dark' || root.dataset.theme === 'light' ? root.dataset.theme : dark.matches ? 'dark' : 'light';
+  };
+  set();
+  dark.addEventListener('change', set);
+  new MutationObserver(set).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  window.assayLook = set;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<claude-header class="head" id="head">
+  <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 1h16l7 7v16l-7 7H8l-7-7V8z" fill="#fff"/><path d="M11 7v18M21 7v18" stroke="#0d0f11" stroke-width="1.6"/><path d="M8.4 12h5.2v9H8.4z" fill="#0d0f11"/><path d="M18.4 10h5.2v9h-5.2z" fill="#e8251a"/></svg><b>Assay</b></span>
+  <nav id="views" aria-label="Views"></nav>
+  <span class="grow"></span>
+  <span id="headtools"></span>
+</claude-header>
+<main id="desk">
+  <aside id="strips" aria-label="Markets"></aside>
+  <section id="stage" aria-label="Charts">
+    <div id="readout"></div>
+    <div id="plates"><p class="boot">Setting up the charts</p></div>
+    <div id="screener" hidden></div>
+    <div id="console" role="toolbar" aria-label="Chart tools"></div>
+  </section>
+  <aside id="panel" hidden></aside>
+</main>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript><p style="padding:24px">Assay needs JavaScript to draw charts.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

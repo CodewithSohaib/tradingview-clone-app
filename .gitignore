@@ -1,0 +1,14 @@
+# Price history from Yahoo for the offline view. Rebuild it with: node tools/snapshot.mjs
+data/
+
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+
+# Keys and settings that belong on one computer only
+.env
+.env.*
+*.pem
+*.key
