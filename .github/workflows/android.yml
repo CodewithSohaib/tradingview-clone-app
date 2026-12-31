@@ -22,9 +22,9 @@ jobs:
         include:
           - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64', steps: 'opens on|new colours|crashed' }
           - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64', steps: 'opens on|new colours|crashed' }
-          - { name: '14 again', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-2', steps: 'opens on|new colours|crashed' }
-          - { name: '14 without the fix', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-3', unfix: yes, steps: 'opens on|new colours|crashed' }
-          - { name: '16 without the fix', api: 36, image: 'system-images;android-36;google_apis;x86_64', more: '-3', unfix: yes, steps: 'opens on|new colours|crashed' }
+          - { name: '15', api: 35, image: 'system-images;android-35;google_apis;x86_64', steps: 'opens on|new colours|crashed' }
+          - { name: '14 b', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-b', steps: 'opens on|new colours|crashed' }
+          - { name: '14 c', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-c', unfix: yes, steps: 'opens on|new colours|crashed' }
     steps:
       - uses: actions/checkout@v5
       - name: Build the app

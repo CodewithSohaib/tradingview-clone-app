@@ -128,7 +128,9 @@ final class Page {
         face.setBaseContext(a);
         // When the phone changes its colours or wallpaper, Android rebuilds the screen with resources that lack
         // the WebView's own, and the next list or colour picker of the page would crash. Any new WebView adds them again.
+        look("before", a);
         if (!fresh && known != a) try { new WebView(a).destroy(); } catch (RuntimeException e) { Log.w("Assay", "WebView resources: " + e); }
+        look("after", a);
         known = a;
         if (fresh) make();
         unhook();
@@ -138,6 +140,16 @@ final class Page {
         web.requestFocus();
         if (!fresh) { tell("back", "null"); look(a); }
         tell("state", state());
+    }
+    private void look(String when, Context a) {
+        String p = WebView.getCurrentWebViewPackage().packageName;
+        StringBuilder s = new StringBuilder(when);
+        for (Context c : new Context[] {a, app, face, web == null ? app : web.getContext()}) {
+            s.append(" | ").append(c.getClass().getSimpleName()).append(' ').append(Integer.toHexString(System.identityHashCode(c.getResources()))).append(" ids");
+            for (String n : new String[] {"style/SelectPopupDialog", "layout/color_picker_dialog_title", "string/color_picker_dialog_title"}) s.append(' ').append(Integer.toHexString(c.getResources().getIdentifier(n, null, p)));
+            s.append(" libs ").append(c.getApplicationInfo().sharedLibraryFiles == null ? 0 : c.getApplicationInfo().sharedLibraryFiles.length);
+        }
+        Log.i("Assay", s.toString());
     }
     void leave(MainActivity a) {
         if (screen != a || away) return;
