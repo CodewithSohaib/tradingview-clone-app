@@ -57,7 +57,7 @@ public final class WatchService extends Service {
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         String what = i == null ? null : i.getAction();
-        if (!show()) { plan(300); stopSelf(); return START_NOT_STICKY; }
+        if (!show()) { plan(this, 300); stopSelf(); return START_NOT_STICKY; }
         if (STOP.equals(what)) {
             kept(this).edit().putBoolean("on", false).apply();
             Page.get(this).tell("stopped", "null");
@@ -69,7 +69,7 @@ public final class WatchService extends Service {
 
     private void beat() {
         awake.acquire(40_000);
-        plan(120);                    // in case no answer comes; a normal answer moves it
+        plan(this, 60);               // in case no answer comes, or Android ends the app; a normal answer moves it
         Page p = Page.get(this);
         if (++misses > 3) { misses = 1; p.restart(); }
         p.beat();
@@ -82,18 +82,19 @@ public final class WatchService extends Service {
         s.misses = 0;
         s.text = text;
         s.show();
-        s.plan(Math.max(30, Math.min(3600, next)));
+        plan(s, Math.max(30, Math.min(3600, next)));
         if (s.awake.isHeld()) s.awake.release();
     }
 
-    private PendingIntent call(String what, int code) {
-        return PendingIntent.getForegroundService(this, code, new Intent(this, WatchService.class).setAction(what), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    private static PendingIntent call(Context c, String what, int code) {
+        return PendingIntent.getForegroundService(c, code, new Intent(c, WatchService.class).setAction(what), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void plan(int seconds) {
-        AlarmManager m = getSystemService(AlarmManager.class);
+    /** The next check. It also starts the app again if Android has ended it in the meantime. */
+    static void plan(Context c, int seconds) {
+        AlarmManager m = c.getSystemService(AlarmManager.class);
         long at = SystemClock.elapsedRealtime() + seconds * 1000L;
-        PendingIntent p = call(BEAT, 1);
+        PendingIntent p = call(c, BEAT, 1);
         if (Build.VERSION.SDK_INT < 31 || m.canScheduleExactAlarms()) m.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p);
         else m.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p);
     }
@@ -106,7 +107,7 @@ public final class WatchService extends Service {
         Notification.Builder b = new Notification.Builder(this, "watch")
             .setSmallIcon(R.drawable.ic_note).setContentTitle(n == 1 ? "Watching 1 alert" : "Watching " + n + " alerts").setContentText(text)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(new Notification.Action.Builder(null, "Stop", call(STOP, 3)).build());
+            .addAction(new Notification.Action.Builder(null, "Stop", call(this, STOP, 3)).build());
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if (up) { getSystemService(NotificationManager.class).notify(1, b.build()); return true; }
         try {
@@ -116,7 +117,7 @@ public final class WatchService extends Service {
     }
 
     private void quit() {
-        getSystemService(AlarmManager.class).cancel(call(BEAT, 1));
+        getSystemService(AlarmManager.class).cancel(call(this, BEAT, 1));
         if (awake.isHeld()) awake.release();
         stopForeground(STOP_FOREGROUND_REMOVE);
         up = false;

@@ -82,14 +82,14 @@ const life = () => adb('logcat', '-d', '-b', 'events,system').split('\n').filter
   await step('comes back when Android kills it', async () => {
     start(); await attach(); const level = 4600; await alertAt('killed', level, -1); await sleep(9000); sh('input keyevent KEYCODE_HOME'); await sleep(1500); const was = pid(); ended.add(was); sh(`run-as ${PKG} kill -9 ${was}`); const again = await until('a new process', () => { const p = pid(); return p && p !== was && watching() ? p : null; }, 200000); console.log(`      process ${was} became ${again}`); state.now['GC=F'] = level + 2; await until('the alert', () => /test killed/.test(notes()), 150000);
   });
-  // Play services holds a font for every WebView. When it restarts, for an update of its own say, Android ends
-  // the apps that use one. Needs a virtual phone where adb may be root.
+  // A WebView from 2023 keeps a font of Play services open, and Android ends the app along with it when Play
+  // services restarts, for an update say. Newer ones do not. Needs a virtual phone where adb may be root.
   await step('goes on when Play services restarts', async () => {
     const play = () => { try { return sh('pidof com.google.android.gms.persistent').trim(); } catch { return ''; } }; let root = false; try { root = /uid=0/.test(sh('su 0 id')); } catch { /* a real phone */ } if (!root || !play()) { console.log('      not possible on this phone'); return; }
     start(); await attach(); const level = 4650; await alertAt('play', level, -1); await sleep(8000); sh('input keyevent KEYCODE_HOME'); await sleep(1500); const was = pid(); ended.add(was); console.log(`      held by Assay: ${sh('dumpsys activity providers').split('\n').filter((l) => l.includes(PKG) && /->|s\d+\/\d+ u\d+/.test(l)).map((l) => l.trim().slice(0, 120)).join('; ') || 'nothing'}`);
     sh(`su 0 kill -9 ${play()}`); const t = Date.now(); await sleep(4000); const stayed = pid() === was; await until('watching again', () => watching() && (stayed || pid() !== was), 100000); console.log(`      Assay ${stayed ? 'stayed' : `ended with it, watching again ${((Date.now() - t) / 1000).toFixed(0)} s later`}`); state.now['GC=F'] = level + 2; await until('the alert', () => /test play/.test(notes()), 130000);
   });
-  // A WebView writes localStorage late, after many changes minutes late, and Android ends apps without a warning.
+  // Android ends apps without a warning.
   await step('keeps what was just made when Android ends the app', async () => {
     start(); await attach(); await js(() => { for (const a of assay.alerts.list) assay.alerts.remove(a.id); assay.active.setMarket('GOLD'); }); await page.waitForFunction(() => assay.active.chart.count > 100); await sleep(1000);
     const line = (id) => js((id) => { const c = assay.active.chart, t = c.bars.t, n = c.count, p = c.bars.c[n - 1]; c.draw.items.push({ id, type: 'trend', color: '#1f4fd8', width: 2, dash: 0, pts: [{ t: t[n - 30], p }, { t: t[n - 5], p: p + 5 }] }); c.draw.book.commit(); }, id), there = async () => { start(); await attach(); await page.waitForFunction(() => assay.active.chart.count > 100); return (await js(() => assay.active.chart.draw.items.map((d) => d.id).filter((x) => x.startsWith('made')))).join(' '); };
@@ -124,9 +124,9 @@ const life = () => adb('logcat', '-d', '-b', 'events,system').split('\n').filter
     for (const [i, wait] of [300, 1500, 5000, 800].entries()) {
       colours(i); await sleep(wait); frame = await until('the page', where);
       await tap(await middle('#probe input')); await sleep(1500); const picker = screen().some((n) => /^Select colou?r$/i.test(n.text)); if (!i) await shot('native-dialog'); assert.equal(pid(), was, `still running after the colour picker, ${wait} ms after the change`); if (picker) { sh('input keyevent KEYCODE_BACK'); await sleep(700); }
-      const q = (await px(await middle('#probe input', 1))).join(' '); sh(`input swipe ${q} ${q} 900`); await sleep(1500); const words = screen().some((n) => /^(Cut|Copy|Paste|Select all)$/i.test(n.text)); if (!i) await shot('text-menu'); assert.equal(pid(), was, `still running after the text menu, ${wait} ms after the change`); saw.push(`${picker ? 'picker' : '-'} ${words ? 'menu' : '-'}`); await js(() => document.activeElement?.blur()); await sleep(600);
+      const q = (await px(await middle('#probe input', 1))).join(' '); sh(`input swipe ${q} ${q} 900`); await sleep(1500); const words = /PopupWindow/.test(sh('dumpsys window windows')); if (!i) await shot('text-menu'); assert.equal(pid(), was, `still running after the text menu, ${wait} ms after the change`); saw.push(`${picker ? 'picker' : '-'} ${words ? 'menu' : '-'}`); await js(() => document.activeElement?.blur()); await sleep(600);
     }
-    console.log(`      seen: ${saw.join(', ')}; screen rebuilt ${await js(() => window.__backs)} times`); await js(() => document.querySelector('#probe').remove()); assert.ok(saw.filter((x) => x === 'picker menu').length >= 2, 'both came up');
+    console.log(`      seen: ${saw.join(', ')}; screen rebuilt ${await js(() => window.__backs)} times`); await js(() => document.querySelector('#probe').remove()); assert.ok(saw.filter((x) => x === 'picker menu').length >= 3, 'both came up');
   });
   // A fresh start, also right when the colours change.
   await step('opens again and again', async () => {

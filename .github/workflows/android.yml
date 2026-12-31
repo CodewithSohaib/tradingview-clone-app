@@ -20,18 +20,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64', steps: 'opens on|Play services|just made|starts again|new colours|crashed' }
-          - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64', steps: 'opens on|Play services|just made|starts again|new colours|crashed' }
-          - { name: '14 blank', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-b', blank: yes }
-          - { name: '15 blank', api: 35, image: 'system-images;android-35;google_apis;x86_64', more: '-b', blank: yes }
-          - { name: '16 blank', api: 36, image: 'system-images;android-36;google_apis;x86_64', more: '-b', blank: yes }
+          - { name: '11, never updated', api: 30, image: 'system-images;android-30;google_apis;x86_64' }
+          - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64' }
+          - { name: '14 again', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-2' }
+          - { name: '15', api: 35, image: 'system-images;android-35;google_apis;x86_64' }
+          - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64' }
     steps:
       - uses: actions/checkout@v5
       - name: Build the app
         run: |
           mkdir -p shots
           if [ -n '${{ matrix.unfix }}' ]; then sed -i '/new WebView(a).destroy()/d' android/java/io/github/codewithsohaib/assay/Page.java; grep -c 'destroy()' android/java/io/github/codewithsohaib/assay/Page.java; fi
-          if [ -n '${{ matrix.blank }}' ]; then sed -i 's/web.loadUrl(HOME);/web.loadData("<p>hi", "text\/html", "utf-8");/' android/java/io/github/codewithsohaib/assay/Page.java; grep -c 'loadData' android/java/io/github/codewithsohaib/assay/Page.java; fi
           android/build.sh debug
           android/build.sh unsigned && cp android/build/assay-unsigned.apk shots/
       - name: Start a virtual phone
@@ -52,8 +51,8 @@ jobs:
           python3 -m pip install --quiet numpy pillow --break-system-packages
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
-          if [ -n '${{ matrix.blank }}' ]; then node test/gms.cjs; else node test/android.cjs; fi
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: '${{ matrix.steps }}', ASSAY_AGAIN: '12' }
+          node test/android.cjs
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: '${{ matrix.steps }}' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true
