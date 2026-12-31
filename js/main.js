@@ -46,6 +46,7 @@ class App extends Emitter {
   constructor() {
     super();
     this.mkt = mkt; this.book = book;
+    document.documentElement.classList.toggle('touch', touch);
     this.prefs = store.get('prefs', {});
     for (const m of store.get('markets', { list: [] }).list) addMarket(m);
     this.state = this.sound(store.get('layout')) || starter();

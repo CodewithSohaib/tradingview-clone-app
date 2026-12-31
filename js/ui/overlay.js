@@ -1,5 +1,5 @@
 // Menus, dialogs and short messages.
-import { h, clamp } from '../util.js';
+import { h, clamp, touch } from '../util.js';
 import { icon } from './icons.js';
 import { SERIES, color } from '../theme.js';
 
@@ -61,7 +61,7 @@ export function dialog({ title, body, actions = [], width = 460, onClose, focus 
   stack.push(self);
   document.addEventListener('keydown', keys, true);
   document.body.append(veil);
-  const first = focus ? box.querySelector(focus) : matchMedia('(pointer: coarse)').matches ? null : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
+  const first = focus ? box.querySelector(focus) : touch ? null : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
   (first || box.querySelector('header .icon')).focus({ preventScroll: true });
   if (first?.select && first.matches('input')) first.select();
   return self;

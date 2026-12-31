@@ -107,7 +107,7 @@ export function tfMenu(app, at) {
   };
   draw();
   menu(at, [{ node: box }]);
-  if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+  if (!touch) input.focus({ preventScroll: true });
 }
 
 export function shortcutsDialog() {

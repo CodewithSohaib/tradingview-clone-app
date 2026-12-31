@@ -388,19 +388,18 @@ code { font: 13px ui-monospace, "Cascadia Code", Consolas, monospace; overflow-w
 @media (max-width: 520px) {
   .brand { margin-right: 2px; } .head .tab { padding: 0 9px; } #head-help { display: none; } .source { padding: 0 9px; margin-right: 0; } .source:not(.fake):not(.brief) span { display: none; } .source.fake { max-width: 30vw; } .head .icon { width: 38px; }
 }
-@media (pointer: coarse) {
-  :root { --row: 44px; }
-  .legend .study:hover .tools, .legend .study:focus-within .tools { display: none; } .legend .study .t { min-height: 26px; } .menu button { min-height: 44px; } .pill { min-height: 38px; } .inspect .icon { width: 40px; height: 40px; } .inspect .swatch { width: 30px; height: 30px; }
-  input, select, textarea { font-size: 16px !important; } .editor textarea, .editor pre { font-size: 13px !important; }
-  .source, .cellbtns button { min-height: 36px; } .cellbtns button { width: 40px; }
-}
+:root.touch { --row: 44px; }
+:root.touch .legend .study:hover .tools, :root.touch .legend .study:focus-within .tools { display: none; }
+:root.touch .legend .study .t { min-height: 26px; } :root.touch .menu button { min-height: 44px; } :root.touch .pill { min-height: 38px; } :root.touch .inspect .icon { width: 40px; height: 40px; } :root.touch .inspect .swatch { width: 30px; height: 30px; }
+:root.touch input, :root.touch select, :root.touch textarea { font-size: 16px !important; } :root.touch .editor textarea, :root.touch .editor pre { font-size: 13px !important; }
+:root.touch .source, :root.touch .cellbtns button { min-height: 36px; } :root.touch .cellbtns button { width: 40px; }
 /* A phone held sideways: the chart gets the height. */
-@media (pointer: coarse) and (max-height: 520px) and (min-width: 560px) {
-  #strips, #readout { display: none; }
-  #desk { grid-template-rows: minmax(0, 1fr); }
-  .head { height: 38px; } #panel, #panel.wide { inset: 38px 0 0 auto; }
-  #stage { padding: 4px; gap: 4px; }
-  #console { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  #console .line { flex: none; max-width: none; overflow: visible; }
+@media (max-height: 520px) and (min-width: 560px) {
+  :root.touch #strips, :root.touch #readout { display: none; }
+  :root.touch #desk { grid-template-rows: minmax(0, 1fr); }
+  :root.touch .head { height: 38px; } :root.touch #panel, :root.touch #panel.wide { inset: 38px 0 0 auto; }
+  :root.touch #stage { padding: 4px; gap: 4px; }
+  :root.touch #console { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  :root.touch #console .line { flex: none; max-width: none; overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

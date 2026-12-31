@@ -4,7 +4,8 @@ export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toS
 export const now = () => Date.now() / 1000;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Fingers instead of a mouse: phones and tablets.
-export const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+// Some phones report a mouse, so the phone app always counts as touch.
+export const touch = typeof matchMedia === 'function' && (Boolean(globalThis.AssayPhone) || matchMedia('(pointer: coarse)').matches);
 export const copy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
 // JSON with nothing but plain letters in it, so no program on the way can mangle it.
