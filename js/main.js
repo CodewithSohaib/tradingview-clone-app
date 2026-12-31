@@ -21,7 +21,7 @@ import { marketSearch, studyPicker, studySettings } from './ui/pickers.js';
 import { scriptPanel } from './ui/scripts.js';
 import { Screener } from './ui/screener.js';
 import { settingsDialog, sourceDialog, shortcutsDialog, objectsPanel, tfMenu } from './ui/settings.js';
-import { awayDialog, awayGaps, awayNote, pushNote } from './ui/phone.js';
+import { joinDialog, awayDialog, awayGaps, awayNote, pushNote } from './ui/phone.js';
 import { icon } from './ui/icons.js';
 import { menu, dialog, dialogOpen, toast, closeMenu, closeTop } from './ui/overlay.js';
 
@@ -343,9 +343,11 @@ class App extends Emitter {
       mkt.setFeed(pcFeed(k, hi)); this.console.draw();
       if (!on) toast(`Showing ${mkt.feed.name}.`, { ms: 3500 });
     } catch (e) {
-      if (mkt.feed.id !== 'pc' || t - mkt.okAt < 9) return;
+      const code = e.code === 'code';
+      if (code && !k.told) { k.told = true; toast(e.message, { ms: 9000, label: 'Connect', action: () => joinDialog(this) }); }
+      if (mkt.feed.id !== 'pc' || (!code && t - mkt.okAt < 9)) return;
       mkt.setFeed(yahooFeed(platform.fetcher())); this.console.draw();
-      toast(e.code === 'code' ? e.message : `${k.pc.name} is out of reach. Showing Yahoo prices until it is back.`, { ms: 8000 });
+      if (!code) toast(`${k.pc.name} is out of reach. Showing Yahoo prices until it is back.`, { ms: 8000 });
     } finally { this.minding = false; }
   }
 

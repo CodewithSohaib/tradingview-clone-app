@@ -36,13 +36,14 @@ export class PcLink extends Emitter {
     const sign = await this.signed, body = ascii(what), nonce = hex(crypto.getRandomValues(new Uint8Array(12)));
     const r = await this.net({ url: `http://${this.pc.host}:${this.pc.port}/ask`, body, sign: `${nonce}.${await sign('q', nonce, body)}`, wait });
     if (r.status === 200 && r.sign === await sign('a', nonce, r.text)) {
-      this.reach(true);
+      this.refused = false; this.reach(true);
       const x = JSON.parse(r.text);
       if (x.error) throw new FeedError(x.code || 'nodata', x.error, x.use ? { use: x.use } : undefined);
       return x.ok;
     }
+    // It answers, but not to this phone: the code was changed there.
     const other = r.status === 403 || r.status === 200;
-    this.reach(false);
+    this.refused = other; this.reach(false);
     throw new FeedError(other ? 'code' : 'offline', other ? `${this.pc.name} has a new code. Connect this phone again.` : `${this.pc.name} did not answer.`);
   }
   reach(up) { if (up !== this.up) { this.up = up; this.emit('reach', up); } }

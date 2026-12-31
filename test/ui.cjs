@@ -208,7 +208,7 @@ suites.app = async (b) => {
   assert.equal(await p.$('.veil'), null);
   calm(p);
   // Small windows: nothing sticks out sideways.
-  for (const [w, k, name] of [[720, 900, 'pane'], [400, 800, 'phone'], [1100, 700, 'laptop']]) { const q = await open(b, { viewport: { width: w, height: k }, hasTouch: name === 'phone', isMobile: name === 'phone' }); const wide = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert.ok(wide[0] <= wide[1], `${name} is ${wide[0]} wide in ${wide[1]}`); assert.ok(await q.evaluate(() => { const c = assay.active.chart; return c.W > 200 && c.H > 200; }), name); await shot(q, `size-${name}`); await q.evaluate(() => assay.setView('screener')); await q.waitForTimeout(200); await shot(q, `size-${name}-screener`); const w2 = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(w2 <= 0, `${name} screener`); calm(q); await q.close(); }
+  for (const [w, k, name] of [[720, 900, 'pane'], [400, 800, 'phone'], [1100, 700, 'laptop']]) { const q = await open(b, { saved: true, viewport: { width: w, height: k }, hasTouch: name === 'phone', isMobile: name === 'phone' }); const wide = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert.ok(wide[0] <= wide[1], `${name} is ${wide[0]} wide in ${wide[1]}`); assert.ok(await q.evaluate(() => { const c = assay.active.chart; return c.W > 200 && c.H > 200; }), name); await shot(q, `size-${name}`); await q.evaluate(() => assay.setView('screener')); await q.waitForTimeout(200); await shot(q, `size-${name}-screener`); const w2 = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(w2 <= 0, `${name} screener`); calm(q); await q.close(); }
 };
 
 // ---------- the desktop app, stood in for ----------
@@ -445,8 +445,11 @@ suites.touch = async (b) => {
 if (require.main === module) (async () => {
   const want = process.argv[2] || 'all';
   if (want === 'all') {
-    const names = Object.keys(suites), t0 = Date.now(), codes = await Promise.all(names.map((n) => new Promise((r) => { let out = ''; const c = spawn(process.execPath, [__filename, n], { env: process.env }); c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; }); c.on('close', (k) => { console.log(`${k ? 'FAIL' : 'ok  '} ${n}${k ? `\n${out.split('\n').slice(0, 24).join('\n')}` : ''}`); r(k); }); })));
-    console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(codes.some(Boolean) ? 1 : 0);
+    // The long ones first, and only as many at once as the machine can carry.
+    const long = ['app', 'away', 'scripts', 'link', 'live', 'mt5', 'phone', 'charts'], names = [...long, ...Object.keys(suites).filter((n) => !long.includes(n))], t0 = Date.now(), codes = [];
+    const one = (n) => new Promise((r) => { const t = Date.now(); let out = ''; const c = spawn(process.execPath, [__filename, n], { env: process.env }); c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; }); c.on('close', (k) => { console.log(`${k ? 'FAIL' : 'ok  '} ${n}  ${((Date.now() - t) / 1000).toFixed(0)} s${k ? `\n${out.split('\n').slice(0, 24).join('\n')}` : ''}`); codes.push(k); r(); }); });
+    await Promise.all(Array.from({ length: Math.max(3, require('node:os').cpus().length + 2) }, async () => { while (names.length) await one(names.shift()); }));
+    console.log(`${codes.length} suites, ${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(codes.some(Boolean) ? 1 : 0);
   }
   const b = await chromium.launch(); try { await suites[want](b); } finally { await b.close(); }
   process.exit(0);

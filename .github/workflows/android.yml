@@ -25,23 +25,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build the app
-        run: android/build.sh debug
+        run: |
+          mkdir -p shots
+          android/build.sh debug
+          android/build.sh unsigned && cp android/build/assay-unsigned.apk shots/
       - name: Start a virtual phone
         run: |
           sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --install 'emulator' '${{ matrix.image }}' > /dev/null
           echo no | avdmanager create avd -n phone -k '${{ matrix.image }}' -d pixel_6 > /dev/null
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > shots/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 shots/emulator.log; exit 1; }
           adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
           adb shell getprop ro.build.version.release
       - name: Try the app on it
         run: |
           npm install --no-save --silent playwright@1.63
           python3 -m pip install --quiet numpy --break-system-packages
-          mkdir -p shots && node test/android.cjs
+          node test/android.cjs
         env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
       - name: Keep the pictures and the log
         if: always()

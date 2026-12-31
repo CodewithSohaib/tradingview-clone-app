@@ -2,6 +2,7 @@
 # Builds the Android app with Google's command-line tools and nothing else.
 #   android/build.sh          assay.apk, signed with the key in ASSAY_KEY
 #   android/build.sh debug    assay-debug.apk for tests, signed with a throwaway key
+#   android/build.sh unsigned assay-unsigned.apk, to be signed somewhere else
 # Needs Node, JDK 17 or later, and ANDROID_HOME with a platform (35 or later) and build-tools.
 # ASSAY_KEY is a PKCS12 key store in base64, password "assay-key", alias "assay". Whoever has it can
 # make updates that a phone accepts as Assay, so it belongs in a secret and never in this repository.
@@ -19,6 +20,7 @@ javac -nowarn -Xlint:-options,-deprecation -source 17 -target 17 -classpath "$ja
 "$tools/d8" --lib "$jar" --min-api 26 $([ "$mode" = debug ] && echo --debug || echo --release) --output "$w" $(find "$w/classes" -name '*.class')
 (cd "$w" && jar ufM raw.apk classes.dex)
 "$tools/zipalign" -f -p 4 "$w/raw.apk" "$w/aligned.apk"
+if [ "$mode" = unsigned ]; then cp "$w/aligned.apk" "$out/assay-unsigned.apk"; rm -rf "$w"; echo "$out/assay-unsigned.apk  version $name ($code)"; exit; fi
 if [ "$mode" = debug ]; then
   apk=$out/assay-debug.apk; [ -f "$out/debug.p12" ] || keytool -genkeypair -storetype PKCS12 -keystore "$out/debug.p12" -storepass assay-key -alias assay -keyalg EC -groupname secp256r1 -validity 9000 -dname "CN=Assay test" 2>/dev/null
   key=$out/debug.p12
