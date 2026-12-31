@@ -3,7 +3,7 @@
 #   android/build.sh          assay.apk, signed with the key in ASSAY_KEY
 #   android/build.sh debug    assay-debug.apk for tests, signed with a throwaway key
 # Needs Node, JDK 17 or later, and ANDROID_HOME with a platform (35 or later) and build-tools.
-# ASSAY_KEY is a PKCS12 key store in base64, password "assay", alias "assay". Whoever has it can
+# ASSAY_KEY is a PKCS12 key store in base64, password "assay-key", alias "assay". Whoever has it can
 # make updates that a phone accepts as Assay, so it belongs in a secret and never in this repository.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); mode=${1:-release}; out=${OUT:-$here/build}
@@ -20,12 +20,12 @@ javac -nowarn -Xlint:-options,-deprecation -source 17 -target 17 -classpath "$ja
 (cd "$w" && jar ufM raw.apk classes.dex)
 "$tools/zipalign" -f -p 4 "$w/raw.apk" "$w/aligned.apk"
 if [ "$mode" = debug ]; then
-  apk=$out/assay-debug.apk; [ -f "$out/debug.p12" ] || keytool -genkeypair -storetype PKCS12 -keystore "$out/debug.p12" -storepass assay -alias assay -keyalg EC -groupname secp256r1 -validity 9000 -dname "CN=Assay test" 2>/dev/null
+  apk=$out/assay-debug.apk; [ -f "$out/debug.p12" ] || keytool -genkeypair -storetype PKCS12 -keystore "$out/debug.p12" -storepass assay-key -alias assay -keyalg EC -groupname secp256r1 -validity 9000 -dname "CN=Assay test" 2>/dev/null
   key=$out/debug.p12
 else
   apk=$out/assay.apk; key=$w/key.p12; : "${ASSAY_KEY:?Set ASSAY_KEY to the signing key}"; (umask 077; printf %s "$ASSAY_KEY" | base64 -d > "$key")
 fi
-"$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass pass:assay --ks-key-alias assay --v4-signing-enabled false --out "$apk" "$w/aligned.apk"
+"$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-pass pass:assay-key --ks-key-alias assay --v4-signing-enabled false --out "$apk" "$w/aligned.apk"
 "$tools/apksigner" verify --min-sdk-version 26 --print-certs "$apk" | head -2
 rm -rf "$w"
 echo "$apk  version $name ($code), $(( $(wc -c < "$apk") / 1024 )) KB"
