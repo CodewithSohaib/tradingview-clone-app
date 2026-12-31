@@ -61,7 +61,8 @@ export function dialog({ title, body, actions = [], width = 460, onClose, focus 
   stack.push(self);
   document.addEventListener('keydown', keys, true);
   document.body.append(veil);
-  const first = focus ? box.querySelector(focus) : touch ? null : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
+  // On a phone the keyboard would cover half of what just opened, so it waits for a tap.
+  const first = touch ? null : focus ? box.querySelector(focus) : box.querySelector('.body input:not([type=checkbox]), .body select, .body button') || box.querySelector('footer .main');
   (first || box.querySelector('header .icon')).focus({ preventScroll: true });
   if (first?.select && first.matches('input')) first.select();
   return self;

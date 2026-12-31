@@ -202,7 +202,7 @@ export class DrawLayer {
       return true;
     }
     const hd = this.handleAt(x, y);
-    if (hd) { this.grab = { kind: 'handle', k: hd.k, d: this.current, before: copy(this.current) }; return true; }
+    if (hd) { this.grab = { kind: 'handle', k: hd.k, d: this.current, before: copy(this.current), dx: hd.x - x, dy: hd.y - y }; return true; }
     const d = this.at(x, y);
     if (!d) return false;
     this.select(d.id);
@@ -218,7 +218,8 @@ export class DrawLayer {
     if (!g) return;
     if (g.kind === 'brush') { const p = this.point(x, y, e, true), exact = { t: p.t, p: ch.pOf(y) }, last = this.spot(this.draft.pts.at(-1)); if (Math.hypot(last.x - x, last.y - y) > 4) this.draft.pts.push(exact); ch.invalidateOver(); return; }
     if (g.kind === 'handle') {
-      const p = this.point(x, y, e), d = g.d, tidy = Number(p.p.toFixed(ch.info.digits));
+      // The end keeps its distance to the finger, so it does not jump when it is taken.
+      const p = this.point(x + (g.dx || 0), y + (g.dy || 0), e), d = g.d, tidy = Number(p.p.toFixed(ch.info.digits));
       if (g.k === 'stop' || g.k === 'target') { const side = TOOLS[d.type].plan * (g.k === 'target' ? 1 : -1); if ((tidy - d.pts[0].p) * side > 0) d[g.k] = tidy; }
       else if (g.k === 'edge') d.pts[1].t = p.t;
       else if (TOOLS[d.type].plan) { const shift = tidy - d.pts[0].p; d.pts[0] = { t: p.t, p: tidy }; d.pts[1].p = tidy; d.stop = Number((d.stop + shift).toFixed(ch.info.digits)); d.target = Number((d.target + shift).toFixed(ch.info.digits)); }

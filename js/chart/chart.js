@@ -649,7 +649,8 @@ export class Chart extends Emitter {
     g.save(); g.beginPath();
     for (const [a, b] of [[-r + k, -r], [r - k, -r], [r, -r + k], [r, r - k], [r - k, r], [-r + k, r], [-r, r - k], [-r, -r + k]]) g.lineTo(X + a, Y + b);
     g.closePath(); g.save(); g.clip(); g.fillStyle = color('plate'); g.fill();
-    for (const c of [this.base, this.over]) g.drawImage(c, (x - s) * d, (y - s) * d, 2 * s * d, 2 * s * d, X - r, Y - r, 2 * r, 2 * r);
+    g.drawImage(this.base, (x - s) * d, (y - s) * d, 2 * s * d, 2 * s * d, X - r, Y - r, 2 * r, 2 * r);
+    g.save(); g.translate(X, Y); g.scale(2, 2); g.translate(-x, -y); this.draw.renderOver(g); g.restore();
     g.fillStyle = color('red'); g.fillRect(X - r, Y - 0.75, 2 * r, 1.5); g.fillRect(X - 0.75, Y - r, 1.5, 2 * r);
     g.restore(); g.strokeStyle = color('ink'); g.lineWidth = 2; g.stroke(); g.restore();
   }
@@ -755,6 +756,7 @@ export class Chart extends Emitter {
     const { x, y } = this.local(e), finger = this.finger = e.pointerType === 'touch';
     this.emit('focus');
     cancelAnimationFrame(this.glide);
+    this.at = { x, y };
     this.pointers.set(e.pointerId, { x, y });
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
@@ -781,6 +783,7 @@ export class Chart extends Emitter {
   }
   move(e) {
     const { x, y } = this.local(e), d = this.drag;
+    this.at = { x, y };
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x, y });
     if (this.pick && !d) { this.pick.i = clamp(Math.round(this.iOf(x)), 0, this.count - 1); this.over.style.cursor = 'col-resize'; this.invalidateOver(); return; }
     if (!d) {
@@ -820,6 +823,8 @@ export class Chart extends Emitter {
   }
   release(e, cancelled = false) {
     const d = this.drag, { x, y } = this.local(e);
+    // A busy phone may only say where the finger was lifted, not how it got there.
+    if (d && !cancelled && d.kind !== 'pinch' && this.at && Math.hypot(x - this.at.x, y - this.at.y) > 0.5) this.move(e);
     this.pointers.delete(e.pointerId);
     clearTimeout(this.hold);
     if (!d) return;

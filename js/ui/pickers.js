@@ -1,5 +1,5 @@
 // Finding a market, finding a study, and a study's settings.
-import { h, debounce, copy } from '../util.js';
+import { h, debounce, copy, touch } from '../util.js';
 import { mkt } from '../market.js';
 import { MARKET_GROUPS, findMarkets, allMarkets, addMarket, market as find } from '../catalog.js';
 import { STUDIES, GROUPS } from '../studies.js';
@@ -29,7 +29,7 @@ export function marketSearch(app, mode, first = '') {
   };
   const row = (id, name, detail, action, on) => h('button', { type: 'button', class: 'pickrow', role: 'option', onclick: action }, h('b', null, id), h('span', null, name), h('span', { class: 'dim', style: { display: 'flex', alignItems: 'center', gap: '8px' } }, detail, on ? icon('check') : null));
   const draw = () => {
-    pills.replaceChildren(...['All', ...MARKET_GROUPS.filter((g) => allMarkets().some((m) => m.group === g))].map((g) => h('button', { type: 'button', class: `pill ${g === group ? 'on' : ''}`, onclick: () => { group = g; draw(); input.focus(); } }, g)));
+    pills.replaceChildren(...['All', ...MARKET_GROUPS.filter((g) => allMarkets().some((m) => m.group === g))].map((g) => h('button', { type: 'button', class: `pill ${g === group ? 'on' : ''}`, onclick: () => { group = g; draw(); if (!touch) input.focus(); } }, g)));
     const on = mode === 'strip' ? app.strips.ids : mode === 'compare' ? (app.active.state.compare || []).map((c) => c.id) : [app.active.state.market];
     const found = findMarkets(input.value).filter((m) => group === 'All' || m.group === group);
     list.replaceChildren(...found.map((m) => row(m.label, m.name, mkt.from === 'sample' ? m.group : mkt.info(m.id).detail || m.group, () => pick(m.id), on.includes(m.id))));
@@ -54,7 +54,7 @@ export function studyPicker(app) {
   let group = 'All';
   const draw = () => {
     const own = scripts().map((s) => studyInfo(`script:${s.id}`)), groups = ['All', ...(own.length ? ['My scripts'] : []), ...GROUPS], q = input.value.trim().toLowerCase();
-    pills.replaceChildren(...groups.map((g) => h('button', { type: 'button', class: `pill ${g === group ? 'on' : ''}`, onclick: () => { group = g; draw(); input.focus(); } }, g)));
+    pills.replaceChildren(...groups.map((g) => h('button', { type: 'button', class: `pill ${g === group ? 'on' : ''}`, onclick: () => { group = g; draw(); if (!touch) input.focus(); } }, g)));
     const all = [...own, ...Object.keys(STUDIES).map((k) => studyInfo(k))], words = q.split(/\s+/).filter(Boolean);
     const rank = (s) => (s.name.toLowerCase().startsWith(q) || s.ref === q ? 0 : s.name.toLowerCase().includes(q) ? 1 : ` ${s.tags} `.includes(` ${q} `) ? 1.5 : 2);
     const found = all.filter((s) => (group === 'All' || s.group === group) && words.every((w) => `${s.name} ${s.tags} ${s.group}`.toLowerCase().includes(w)));
