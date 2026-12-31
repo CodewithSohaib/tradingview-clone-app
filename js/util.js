@@ -3,7 +3,12 @@ export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 export const now = () => Date.now() / 1000;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Fingers instead of a mouse: phones and tablets.
+export const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 export const copy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+
+// JSON with nothing but plain letters in it, so no program on the way can mangle it.
+export const ascii = (x) => JSON.stringify(x).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 // Element builder. Text always goes in as text, never as markup.
 export function h(tag, props, ...kids) {

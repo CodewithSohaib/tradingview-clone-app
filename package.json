@@ -1,1 +1,1 @@
-{ "name": "assay-charts", "version": "1.0.0", "private": true, "type": "module", "scripts": { "start": "node server.mjs", "test": "node test/studies.test.mjs && node test/sample.test.mjs && node test/tf.test.mjs && node test/mt5.test.mjs" } }
+{ "name": "assay-charts", "version": "1.1.0", "private": true, "type": "module", "scripts": { "start": "node server.mjs", "test": "node test/studies.test.mjs && node test/sample.test.mjs && node test/tf.test.mjs && node test/mt5.test.mjs && node test/link.test.mjs" } }

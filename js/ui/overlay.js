@@ -6,6 +6,8 @@ import { SERIES, color } from '../theme.js';
 // ---------- menu ----------
 let open = null;
 export function closeMenu() { open?.(); }
+// Closes whatever lies on top. Returns whether there was anything.
+export function closeTop() { if (open) { open(); return true; } if (stack.length) { stack.at(-1).close(); return true; } return false; }
 // items: { label, icon, on, danger, keys, note, action, disabled } | '-' | { caption } | { node }
 export function menu(at, items, { width } = {}) {
   closeMenu();
@@ -76,8 +78,8 @@ export function toast(text, { title, kind = '', action, label, ms = 5000 } = {})
   const host = document.getElementById('toasts');
   const el = h('div', { class: `toast ${kind}` }, h('p', null, title ? h('b', null, title) : null, text), action ? h('button', { type: 'button', onclick: () => { el.remove(); action(); } }, label) : null, h('button', { type: 'button', class: 'icon', 'aria-label': 'Dismiss', onclick: () => el.remove() }, icon('close')));
   host.append(el);
-  while (host.children.length > 4) host.firstChild.remove();
-  if (ms) setTimeout(() => el.remove(), ms);
+  while (host.children.length > (innerWidth < 720 ? 2 : 4)) host.firstChild.remove();
+  if (ms) setTimeout(() => el.remove(), innerWidth < 720 ? Math.min(ms, 9000) : ms);
   return el;
 }
 

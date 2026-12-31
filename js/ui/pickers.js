@@ -32,7 +32,7 @@ export function marketSearch(app, mode, first = '') {
     pills.replaceChildren(...['All', ...MARKET_GROUPS.filter((g) => allMarkets().some((m) => m.group === g))].map((g) => h('button', { type: 'button', class: `pill ${g === group ? 'on' : ''}`, onclick: () => { group = g; draw(); input.focus(); } }, g)));
     const on = mode === 'strip' ? app.strips.ids : mode === 'compare' ? (app.active.state.compare || []).map((c) => c.id) : [app.active.state.market];
     const found = findMarkets(input.value).filter((m) => group === 'All' || m.group === group);
-    list.replaceChildren(...found.map((m) => row(m.label, m.name, mkt.feed.id === 'sample' ? m.group : mkt.info(m.id).detail || m.group, () => pick(m.id), on.includes(m.id))));
+    list.replaceChildren(...found.map((m) => row(m.label, m.name, mkt.from === 'sample' ? m.group : mkt.info(m.id).detail || m.group, () => pick(m.id), on.includes(m.id))));
     if (web.length) list.append(h('div', { class: 'sect', style: { paddingLeft: '10px' } }, `More from ${mkt.feed.name}`), ...web.map((x) => row(x.id, x.name, x.detail, () => { const m = addMarket(x.market); app.rememberMarkets(); pick(m.id); })));
     if (!found.length && !web.length) list.append(h('p', { class: 'empty' }, h('b', null, 'Nothing by that name'), mkt.feed.live ? 'Try a ticker or a company name.' : 'With live prices on, search also covers stocks, crypto and more.'));
     reset();

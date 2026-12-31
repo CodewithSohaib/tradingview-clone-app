@@ -2,8 +2,9 @@
 // empty rows, a last row between two bars, and an error for ranges it does not keep.
 import { createServer } from 'node:http';
 const BASE = { 'GC=F': 4312, 'NQ=F': 25480, 'ES=F': 6920, 'EURUSD=X': 1.1742 }, SEC = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '60m': 3600, '1d': 86400 }, KEEP = { '1m': 30, '5m': 60, '15m': 60, '30m': 60, '60m': 730, '1d': 1e6 };
-export const state = { mode: 'ok', hits: [] };
-const px = (s, t) => (BASE[s] || 100) * (1 + 0.01 * Math.sin(t / 40000) + 0.002 * Math.sin(t / 3000)), open = (t) => { const d = new Date(t * 1000), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 0 && h < 23) || (w === 5 && h >= 22) || h === 22); };
+// now: { 'GC=F': 4400 } puts a market's newest price where a test wants it.
+export const state = { mode: 'ok', hits: [], pushes: [], now: {} };
+const wave = (s, t) => (BASE[s] || 100) * (1 + 0.01 * Math.sin(t / 40000) + 0.002 * Math.sin(t / 3000)), px = wave, open = (t) => { const d = new Date(t * 1000), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 0 && h < 23) || (w === 5 && h >= 22) || h === 22); };
 function chart(s, q) {
   if (s === 'NOPE') return [404, { chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } } }];
   const iv = q.get('interval'), sec = SEC[iv], now = Date.now() / 1000, p1 = +q.get('period1'), p2 = Math.min(now, +q.get('period2'));
@@ -20,10 +21,12 @@ function chart(s, q) {
 }
 export const server = createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), send = (code, x) => { res.writeHead(code, { 'Content-Type': 'application/json' }).end(typeof x === 'string' ? x : JSON.stringify(x)); };
+  // Stands in for ntfy.sh too.
+  if (u.pathname === '/ntfy') { let t = ''; req.on('data', (d) => { t += d; }); req.on('end', () => { state.pushes.push(JSON.parse(t)); send(200, { id: 'x' }); }); return; }
   state.hits.push(u.pathname);
   if (state.mode === 'busy') return send(429, 'Too Many Requests');
   if (u.pathname.startsWith('/v8/finance/chart/')) return send(...chart(decodeURIComponent(u.pathname.slice(18)), u.searchParams));
-  if (u.pathname === '/v7/finance/spark') { const now = Date.now() / 1000; return send(200, { spark: { result: u.searchParams.get('symbols').split(',').map((s) => ({ symbol: s, response: [{ meta: { regularMarketPrice: px(s, now), regularMarketTime: Math.floor(now) - 600, chartPreviousClose: px(s, now - 86400), regularMarketDayHigh: px(s, now) * 1.004, regularMarketDayLow: px(s, now) * 0.996 }, timestamp: [1, 2, 3], indicators: { quote: [{ close: [px(s, now - 7200), null, px(s, now)] }] } }] })), error: null } }); }
+  if (u.pathname === '/v7/finance/spark') { const now = Date.now() / 1000, px = (s, t) => (t === now && state.now[s]) || wave(s, t); return send(200, { spark: { result: u.searchParams.get('symbols').split(',').map((s) => ({ symbol: s, response: [{ meta: { regularMarketPrice: px(s, now), regularMarketTime: Math.floor(now) - 600, chartPreviousClose: px(s, now - 86400), regularMarketDayHigh: px(s, now) * 1.004, regularMarketDayLow: px(s, now) * 0.996 }, timestamp: [1, 2, 3], indicators: { quote: [{ close: [px(s, now - 7200), null, px(s, now)] }] } }] })), error: null } }); }
   if (u.pathname === '/v1/finance/search') return send(200, { quotes: [{ symbol: 'TSLA', shortname: 'Tesla, Inc.', longname: 'Tesla, Inc.', quoteType: 'EQUITY', typeDisp: 'Equity', exchDisp: 'NASDAQ' }, { symbol: 'NOPE', shortname: 'Gone', quoteType: 'EQUITY' }] });
   send(404, {});
 });

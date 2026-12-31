@@ -1,5 +1,5 @@
 // The screener: every market in one table, worked out from its own bars.
-import { h, fmt, fmtPct, sleep, now, tfSec, two } from '../util.js';
+import { h, fmt, fmtPct, sleep, now, tfSec, two, touch } from '../util.js';
 import { mkt } from '../market.js';
 import { MARKETS, allMarkets, market as find } from '../catalog.js';
 import { TA } from '../ta.js';
@@ -40,7 +40,7 @@ export class Screener {
     this.s = { tf: '1h', set: 'All', sort: 'day', dir: -1, filters: [], ...store.get('screener', {}) };
     mkt.on('source', () => { this.rows.clear(); this.at = 0; if (!el.hidden) this.open(); });
     mkt.on('quote', (q) => this.onQuote(q));
-    mkt.on('clock', () => { if (!el.hidden && !this.busy && this.at && mkt.feed.id !== 'saved' && now() - this.at > (mkt.feed.live ? 300 : 90)) this.load(); });
+    mkt.on('clock', () => { if (!el.hidden && !this.busy && this.at && mkt.from !== 'saved' && now() - this.at > (mkt.feed.live ? 300 : 90)) this.load(); });
   }
   keep() { store.set('screener', this.s); }
   open() { this.draw(); if (!this.busy && now() - this.at > 60) this.load(); }
@@ -128,6 +128,6 @@ export class Screener {
   progress() {
     if (!this.foot) return;
     const d = new Date(this.at * 1000);
-    this.foot.textContent = this.busy ? `Reading ${this.done} of ${this.total} markets` : `${this.count ?? 0} of ${this.rows.size} markets, measured on ${this.s.tf} bars${this.at ? ` at ${two(d.getHours())}:${two(d.getMinutes())}` : ''}${this.failed ? `. ${this.failed} had no data` : ''}${mkt.feed.live ? '' : mkt.feed.id === 'sample' ? '. Made-up prices' : '. Saved prices, not live'}. Click a row to open its chart.`;
+    this.foot.textContent = this.busy ? `Reading ${this.done} of ${this.total} markets` : `${this.count ?? 0} of ${this.rows.size} markets, measured on ${this.s.tf} bars${this.at ? ` at ${two(d.getHours())}:${two(d.getMinutes())}` : ''}${this.failed ? `. ${this.failed} had no data` : ''}${mkt.feed.live ? '' : mkt.from === 'sample' ? '. Made-up prices' : '. Saved prices, not live'}. ${touch ? 'Tap' : 'Click'} a row to open its chart.`;
   }
 }

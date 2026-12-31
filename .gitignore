@@ -12,3 +12,6 @@ __pycache__/
 .env.*
 *.pem
 *.key
+
+# What android/build.sh makes
+android/build/

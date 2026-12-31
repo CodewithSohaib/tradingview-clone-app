@@ -25,6 +25,7 @@ export class Chart extends Emitter {
     this.studies = []; this.compare = []; this.alerts = []; this.sizes = {}; this.panes = [this.pane('main')];
     this.tz = 'local'; this.prefs = { grid: true, days: true, countdown: true };
     this.axisW = 64; this.cross = null; this.ghost = null; this.pointers = new Map(); this.drag = null; this.pick = null;
+    this.finger = false; this.plus = null; this.lastTap = null;
     this.draw = new DrawLayer(this);
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
@@ -52,7 +53,7 @@ export class Chart extends Emitter {
     this.clampView();
     this.invalidate();
   }
-  latest() { this.right = this.count - 1 + this.pad; this.manual = null; this.clampView(); this.invalidate(); this.emit('view'); }
+  latest() { cancelAnimationFrame(this.glide); this.right = this.count - 1 + this.pad; this.manual = null; this.clampView(); this.invalidate(); this.emit('view'); }
   get atLatest() { return this.right >= this.count - 1 && this.right < this.count + this.pad * 2.5; }
 
   // ------------------------------------------------------------ coordinates
@@ -642,8 +643,20 @@ export class Chart extends Emitter {
   }
   bell(g, x, y, c) { g.fillStyle = c; g.beginPath(); g.moveTo(x - 5, y + 3); g.quadraticCurveTo(x - 3.4, y + 1.4, x - 3.4, y - 1); g.quadraticCurveTo(x - 3.4, y - 5, x, y - 5); g.quadraticCurveTo(x + 3.4, y - 5, x + 3.4, y - 1); g.quadraticCurveTo(x + 3.4, y + 1.4, x + 5, y + 3); g.closePath(); g.fill(); g.beginPath(); g.arc(x, y + 4.2, 1.5, 0, 6.3); g.fill(); }
 
+  // Under a finger: a magnifier beside it, since the finger hides the very bar it points at.
+  loupe(g, x, y) {
+    const r = 48, k = 12, s = r / 2, d = this.dpr, X = clamp(x, r + 6, Math.max(r + 6, this.plotW - r - 6)), Y = y > 2.7 * r ? y - 2 * r : y + 2 * r;
+    g.save(); g.beginPath();
+    for (const [a, b] of [[-r + k, -r], [r - k, -r], [r, -r + k], [r, r - k], [r - k, r], [-r + k, r], [-r, r - k], [-r, -r + k]]) g.lineTo(X + a, Y + b);
+    g.closePath(); g.save(); g.clip(); g.fillStyle = color('plate'); g.fill();
+    for (const c of [this.base, this.over]) g.drawImage(c, (x - s) * d, (y - s) * d, 2 * s * d, 2 * s * d, X - r, Y - r, 2 * r, 2 * r);
+    g.fillStyle = color('red'); g.fillRect(X - r, Y - 0.75, 2 * r, 1.5); g.fillRect(X - 0.75, Y - r, 1.5, 2 * r);
+    g.restore(); g.strokeStyle = color('ink'); g.lineWidth = 2; g.stroke(); g.restore();
+  }
+
   paintOver() {
     if (!this.W) return;
+    this.plus = null;
     const g = this.o, c = this.cross || this.ghost;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.W, this.H);
     this.draw.renderOver(g);
@@ -664,6 +677,14 @@ export class Chart extends Emitter {
     const y0 = clamp(c.y - TAG_H / 2, p.y, p.y + p.h - TAG_H);
     g.fillStyle = color('tag'); this.plate(g, this.plotW + 1, y0, this.axisW - 1, TAG_H); g.fill();
     g.font = BOLD; g.fillStyle = color('tagtext'); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(this.axisText(this.pOf(c.y, p), p), this.plotW + 9, y0 + TAG_H / 2 + 0.5, this.axisW - 11);
+    if (!this.finger || c !== this.cross || p.id !== 'main') return;
+    if (this.drag?.kind === 'draw') { const q = this.draw.held(); if (q) this.loupe(g, q.x, q.y); return; }
+    if (this.drag || this.draw.tool) return;
+    // The plus beside the price: alert, line or copy at this level.
+    const y1 = clamp(c.y, p.y + 19, p.y + p.h - 19), x1 = this.plotW - 22;
+    this.plus = { x: x1, y: y1, at: c.y };
+    g.fillStyle = color('ink'); this.plate(g, x1 - 17, y1 - 17, 34, 34); g.fill();
+    g.strokeStyle = color('plate'); g.lineWidth = 2; g.beginPath(); g.moveTo(x1 - 7, y1); g.lineTo(x1 + 7, y1); g.moveTo(x1, y1 - 7); g.lineTo(x1, y1 + 7); g.stroke();
   }
 
   // ------------------------------------------------------------ pointer
@@ -671,7 +692,7 @@ export class Chart extends Emitter {
   local(e) { const r = this.over.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   zone(x, y) {
     if (y >= this.H - TIME_H) return x < this.plotW ? 'time' : 'corner';
-    for (const p of this.panes.slice(1)) if (Math.abs(y - p.y) < 5) return 'split';
+    for (const p of this.panes.slice(1)) if (Math.abs(y - p.y) < (this.finger ? 11 : 5)) return 'split';
     return x >= this.plotW ? 'price' : 'plot';
   }
   setCross(x, y) {
@@ -687,7 +708,7 @@ export class Chart extends Emitter {
     this.ghost = i < 0 ? null : { i: Math.round(i), y: g.price === null || g.price === undefined ? null : this.yOf(g.price) };
     this.invalidateOver();
   }
-  alertAt(x, y) { return x < this.plotW ? this.alerts.find((a) => Math.abs(this.yOf(a.price) - y) < 5) : null; }
+  alertAt(x, y) { return x < this.plotW ? this.alerts.find((a) => Math.abs(this.yOf(a.price) - y) < (this.finger ? 12 : 5)) : null; }
 
   bind() {
     const c = this.over, on = (t, f, o) => c.addEventListener(t, f, o);
@@ -699,15 +720,18 @@ export class Chart extends Emitter {
     on('wheel', (e) => this.wheel(e), { passive: false });
     on('contextmenu', (e) => {
       e.preventDefault();
+      if (this.finger) return;      // holding a finger down reads the chart; the plus button opens the menu
       const { x, y } = this.local(e);
       if (this.draw.cancel()) return;
       this.openMenu(x, y, e.clientX, e.clientY);
     });
-    on('dblclick', (e) => {
-      const { x, y } = this.local(e), z = this.zone(x, y);
-      if (z === 'price' || z === 'corner') { clearTimeout(this.axisClick); this.manual = null; this.invalidate(); this.emit('view'); } else if (z === 'time') this.latest();
-      else if (z === 'plot' && !this.draw.dbl(x, y)) this.emit('maximize');
-    });
+    on('dblclick', (e) => { if (!this.finger) { const { x, y } = this.local(e); this.twice(x, y); } });
+  }
+  // A double click, or a double tap.
+  twice(x, y) {
+    const z = this.zone(x, y);
+    if (z === 'price' || z === 'corner') { clearTimeout(this.axisClick); this.manual = null; this.invalidate(); this.emit('view'); } else if (z === 'time') this.latest();
+    else if (z === 'plot' && !this.draw.dbl(x, y)) this.emit('maximize');
   }
   openMenu(x, y, cx, cy) {
     const p = this.paneAt(y), main = p.id === 'main';
@@ -728,7 +752,7 @@ export class Chart extends Emitter {
     this.invalidate(); this.emit('view');
   }
   down(e) {
-    const { x, y } = this.local(e);
+    const { x, y } = this.local(e), finger = this.finger = e.pointerType === 'touch';
     this.emit('focus');
     cancelAnimationFrame(this.glide);
     this.pointers.set(e.pointerId, { x, y });
@@ -741,17 +765,19 @@ export class Chart extends Emitter {
     if (e.button !== 0 || !this.count) return;
     try { this.over.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const z = this.zone(x, y), p = this.paneAt(y), start = { x, y, right: this.right, spacing: this.spacing, min: this.main.min, max: this.main.max, moved: false };
+    if (finger && this.plus && Math.abs(x - this.plus.x) < 28 && Math.abs(y - this.plus.y) < 26) { this.drag = { kind: 'plus', at: this.plus.at, ...start }; return; }
     if (this.pick) { this.pick.i = Math.round(this.iOf(x)); this.emit('picked', clamp(this.pick.i, 0, this.count - 1)); return; }
     if (z === 'price') { this.drag = { kind: 'price', pane: p, ...start }; return; }
     if (z === 'time') { this.drag = { kind: 'time', ...start }; return; }
-    if (z === 'split') { const k = this.panes.findIndex((q) => Math.abs(y - q.y) < 5 && q !== this.main); this.drag = { kind: 'split', k, heights: this.panes.map((q) => q.h), ...start }; return; }
+    if (z === 'split') { const k = this.panes.findIndex((q) => Math.abs(y - q.y) < (finger ? 11 : 5) && q !== this.main); this.drag = { kind: 'split', k, heights: this.panes.map((q) => q.h), ...start }; return; }
     if (z !== 'plot') return;
-    if (e.pointerType === 'touch') this.setCross(x, y);
-    if (p.id === 'main' && this.draw.down(x, y, e)) { this.drag = { kind: 'draw' }; return; }
+    if (finger) this.setCross(x, y);
+    // A finger first picks a drawing, then moves it; otherwise it scrolls the chart.
+    if (p.id === 'main' && !(finger && this.draw.passes(x, y)) && this.draw.down(x, y, e)) { this.drag = { kind: 'draw' }; return; }
     const al = p.id === 'main' && !this.draw.tool && this.alertAt(x, y);
     if (al) { this.drag = { kind: 'alert', id: al.id, price: al.price, ...start }; return; }
-    this.drag = { kind: 'pan', ...start, vx: 0, lastX: x, lastT: e.timeStamp, touch: e.pointerType === 'touch' };
-    if (e.pointerType === 'touch') { this.clearCross(); this.hold = setTimeout(() => { if (this.drag?.kind === 'pan' && !this.drag.moved) { this.drag = { kind: 'look' }; this.setCross(x, y); } }, 320); }
+    this.drag = { kind: 'pan', ...start, vx: 0, lastX: x, lastT: e.timeStamp, touch: finger };
+    if (finger) { this.clearCross(); this.hold = setTimeout(() => { if (this.drag?.kind === 'pan' && !this.drag.moved) { this.drag = { kind: 'look' }; this.setCross(x, y); try { navigator.vibrate?.(8); } catch { /* no buzzer */ } } }, 320); }
   }
   move(e) {
     const { x, y } = this.local(e), d = this.drag;
@@ -765,7 +791,7 @@ export class Chart extends Emitter {
       this.over.style.cursor = c;
       return;
     }
-    if (d.x !== undefined && Math.hypot(x - d.x, y - d.y) > 4) d.moved = true;
+    if (d.x !== undefined && Math.hypot(x - d.x, y - d.y) > (this.finger ? 8 : 4)) d.moved = true;
     switch (d.kind) {
       case 'pinch': { if (this.pointers.size < 2) return; const [a, b] = [...this.pointers.values()], dist = Math.hypot(a.x - b.x, a.y - b.y), mid = (a.x + b.x) / 2; if (d.dist > 10 && dist > 10) this.zoomAt(mid, dist / d.dist); this.pan(mid - d.mid); d.dist = dist; d.mid = mid; break; }
       case 'pan':
@@ -799,6 +825,13 @@ export class Chart extends Emitter {
     if (!d) return;
     if (d.kind === 'pinch') { if (this.pointers.size < 2) this.drag = null; return; }
     this.drag = null;
+    if (this.finger) {
+      this.invalidateOver();
+      if (d.kind === 'plus') { if (!d.moved && !cancelled) this.openMenu(this.plotW - 1, d.at, e.clientX, e.clientY); return; }
+      const t = this.lastTap, still = !cancelled && !d.moved && d.kind !== 'look';
+      this.lastTap = still ? { x, y, at: e.timeStamp } : null;
+      if (still && t && e.timeStamp - t.at < 320 && Math.hypot(x - t.x, y - t.y) < 28) { this.lastTap = null; if (d.kind === 'draw') this.draw.up(x, y, e, cancelled); this.twice(x, y); return; }
+    }
     this.over.style.cursor = this.draw.tool ? 'crosshair' : 'default';
     if (d.kind === 'draw') this.draw.up(x, y, e, cancelled);
     if (d.kind === 'split') this.emit('sizes', this.sizes);
@@ -806,7 +839,7 @@ export class Chart extends Emitter {
     // Wait a moment: a second click means "reset the scale", not "open the menu".
     if (d.kind === 'price' && !d.moved && !cancelled && d.pane.id === 'main') { clearTimeout(this.axisClick); this.axisClick = setTimeout(() => this.openMenu(x, y, e.clientX, e.clientY), 280); }
     if (d.kind === 'pan') {
-      if (!d.moved) { this.draw.deselect(); if (d.touch && !cancelled) this.setCross(x, y); this.emit('tap'); return; }
+      if (!d.moved) { const hit = d.touch && !cancelled && this.draw.at(x, y); if (hit) { this.draw.select(hit.id); return; } this.draw.deselect(); if (d.touch && !cancelled) this.setCross(x, y); this.emit('tap'); return; }
       if (d.touch && Math.abs(d.vx) > 0.25 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         let v = d.vx * 16;
         const run = () => { v *= 0.94; this.pan(v); if (Math.abs(v) > 0.4) this.glide = requestAnimationFrame(run); };
