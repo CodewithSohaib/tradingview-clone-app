@@ -139,8 +139,9 @@ export class Alerts extends Emitter {
     const again = a.repeat === 'every', x = { ...a, fired: now(), active: again, seen: a.seen || now(), problem: undefined };
     store.set(`alert-${a.id}`, x);
     store.set('alertlog', { items: [{ at: now(), text, note: a.note || '', market: a.market, tf: a.tf || null, price }, ...this.log].slice(0, 200) });
-    toast(a.note || 'Alert', { title: text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(a.market, a.tf) });
-    if (this.app.prefs.sound !== false) this.ring();
+    // With the phone app closed, Android does the ringing.
+    if (!mkt.quiet) toast(a.note || 'Alert', { title: text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(a.market, a.tf) });
+    if (!mkt.quiet && this.app.prefs.sound !== false) this.ring();
     const say = { title: text, text: a.note || '', market: a.market, tf: a.tf };
     platform.notify(say); this.app.host?.alerted(say);
     this.unread = (this.unread || 0) + 1;
@@ -148,6 +149,7 @@ export class Alerts extends Emitter {
     this.emit('fired', x, text);
   }
   ring() {
+    this.ringing = now();
     try {
       const c = this.audio || (this.audio = new AudioContext()), t = c.currentTime + 0.02;
       if (c.state === 'suspended') c.resume();

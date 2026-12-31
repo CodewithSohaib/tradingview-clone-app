@@ -175,10 +175,10 @@ class App extends Emitter {
   async snapshot(how) {
     const c = this.active, m = find(c.state.market), d = new Date(), pic = c.chart.picture(`${m.label}, ${c.state.tf}`, `${m.name}  ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}${mkt.feed.live ? '' : mkt.from === 'sample' ? '  Made-up prices' : `  Prices saved ${stamp(mkt.feed.savedAt)}`}`), blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
     try {
-      if (how === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Image copied.', { ms: 2000 }); } else { await platform.save(`assay-${m.id.replace(/[^\w-]/g, '')}-${c.state.tf}.png`, blob); toast('Image saved.', { ms: 2000 }); }
+      if (how === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Image copied.', { ms: 2000 }); } else { await platform.save(`assay-${m.id.replace(/[^\w-]/g, '')}-${c.state.tf}.png`, blob); toast(platform.phone ? 'Image saved in Downloads.' : 'Image saved.', { ms: 2500 }); }
     } catch (e) { if (e.code !== 'declined') toast(how === 'copy' ? 'Copying images is not allowed here. Try saving it.' : 'Saving files is not available here.'); }
   }
-  async saveCsv() { const c = this.active; try { await platform.save(`assay-${c.state.market.replace(/[^\w-]/g, '')}-${c.state.tf}.csv`, c.csv()); toast('Numbers saved.', { ms: 2000 }); } catch (e) { if (e.code !== 'declined') toast('Saving files is not available here. The table view lets you copy them.'); } }
+  async saveCsv() { const c = this.active; try { await platform.save(`assay-${c.state.market.replace(/[^\w-]/g, '')}-${c.state.tf}.csv`, c.csv()); toast(platform.phone ? 'Numbers saved in Downloads.' : 'Numbers saved.', { ms: 2500 }); } catch (e) { if (e.code !== 'declined') toast('Saving files is not available here. The table view lets you copy them.'); } }
   dataTable() {
     const c = this.active, b = c.chart.bars, n = b.t.length, from = Math.max(0, n - 300), dg = mkt.info(c.state.market).digits, plots = c.state.studies.flatMap((s) => { const o = c.results.get(s.uid)?.out; return o && !s.hidden ? o.plots.filter((p) => p.legend && !p.offset).map((p) => [`${o.short} ${p.name === o.name || p.name === 'EMA' ? '' : p.name}`.trim(), p.values, o.pane === 'price' ? dg : o.digits ?? 2]) : []; });
     const rows = [];
@@ -318,26 +318,36 @@ class App extends Emitter {
   pushNote() { return platform.phone && this.link ? pushNote(this) : null; }
 
   // ---------- the PC this phone is connected to ----------
+  keepPc(pc) { try { localStorage.setItem('assay:pc', JSON.stringify(pc)); } catch { /* storage is off */ } }
   joinPc(pc) {
-    if (pc) { try { localStorage.setItem('assay:pc', JSON.stringify(pc)); } catch { /* storage is off */ } } else { try { pc = JSON.parse(localStorage.getItem('assay:pc')); } catch { /* unreadable */ } }
+    if (pc) this.keepPc(pc); else { try { pc = JSON.parse(localStorage.getItem('assay:pc')); } catch { /* unreadable */ } }
     if (!pc) return;
     const k = this.link = new PcLink((x) => platform.phone.net(x), pc);
     k.on('alerts', (fresh) => { this.alerts.fromPc(fresh); this.levels(); this.count(); });
     k.on('reach', () => this.alerts.emit('change'));
-    const met = k.on('news', () => { met(); pc.met = true; try { localStorage.setItem('assay:pc', JSON.stringify(pc)); } catch { /* storage is off */ } });
+    const met = k.on('news', () => { met(); pc.met = true; this.keepPc(pc); });
     // The first time the PC's work wins, but nothing drawn or added on the phone is lost.
     const both = (key, mine, theirs) => { const more = (mine[key] || []).filter((x) => !(theirs[key] || []).some((y) => y.id === x.id)); return more.length ? { ...theirs, [key]: [...(theirs[key] || []), ...more] } : null; };
     store.connect(k.collection, { share: SHARED, first: !pc.met, join: (id, mine, theirs) => (id.startsWith('draw-') ? both('items', mine, theirs) : id === 'markets' ? both('list', mine, theirs) : null) });
     this.mindAt = 0;
   }
   forgetPc() { store.disconnect(); this.link = null; try { localStorage.removeItem('assay:pc'); } catch { /* storage is off */ } if (this.prefs.source === 'pc') this.useSource('yahoo'); this.alerts.refresh(); this.levels(); }
+  // The router may have given the PC a new address: call out, and see who knows our code.
+  async seekPc(k) {
+    for (const x of await platform.phone.find()) {
+      if (x.host === k.pc.host && x.port === k.pc.port) continue;
+      try { await new PcLink(k.net, { ...k.pc, host: x.host, port: x.port }).hi(3); } catch { continue; }
+      k.pc.host = x.host; k.pc.port = x.port; this.keepPc(k.pc); this.mindAt = 0;
+      return;
+    }
+  }
   // Keeps up with the PC. Out of its reach the phone shows Yahoo's prices and keeps looking for it.
   async mindPc() {
     const k = this.link, t = now(), on = mkt.feed.id === 'pc';
     if (!k || this.minding || mkt.quiet || t - this.mindAt < (k.up || on ? 3 : 12)) return;
     this.minding = true; this.mindAt = t;
     try {
-      await k.news();
+      await k.news(); k.missed = 0;
       if (this.link !== k || this.prefs.source !== 'pc' || (on && mkt.feed.gen === k.feed.gen)) return;
       const hi = await k.hi();
       mkt.setFeed(pcFeed(k, hi)); this.console.draw();
@@ -345,7 +355,8 @@ class App extends Emitter {
     } catch (e) {
       const code = e.code === 'code';
       if (code && !k.told) { k.told = true; toast(e.message, { ms: 9000, label: 'Connect', action: () => joinDialog(this) }); }
-      if (mkt.feed.id !== 'pc' || (!code && t - mkt.okAt < 9)) return;
+      if (!code) { k.missed = (k.missed || 0) + 1; if (k.missed % 4 === 2) await this.seekPc(k); }
+      if (mkt.feed.id !== 'pc' || (!code && now() - mkt.okAt < 9)) return;
       mkt.setFeed(yahooFeed(platform.fetcher())); this.console.draw();
       if (!code) toast(`${k.pc.name} is out of reach. Showing Yahoo prices until it is back.`, { ms: 8000 });
     } finally { this.minding = false; }

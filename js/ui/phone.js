@@ -7,6 +7,9 @@ import { PcLink, PORT, keyOf, tidyCode, showCode } from '../link.js';
 import { icon } from './icons.js';
 import { dialog, field, toast } from './overlay.js';
 
+// Where the Android app can be downloaded.
+export const APP_PAGE = 'github.com/CodewithSohaib/tradingview-clone-app/releases';
+
 const btn = (label, onclick, main = false, more = {}) => h('button', { type: 'button', class: `btn ${main ? 'main' : 'soft'}`, onclick, ...more }, label);
 const steps = (...list) => h('ol', { class: 'steps' }, list.map((x) => h('li', null, x)));
 const wrong = (text, ...more) => h('div', { class: 'outcome bad', style: { margin: '10px 0' } }, h('span', { class: 'grow' }, text), ...more);
@@ -26,7 +29,7 @@ export function phoneDialog(app) {
       ...(H.error ? [wrong(H.error.message)] : []),
       ...(on ? [
         h('div', { class: 'paircode' }, h('b', { class: 'num' }, showCode(H.own.code)), btn('New code', () => H.newCode().catch(() => {})), h('span', { class: 'note' }, `${w.name}, address ${w.host}${w.port === PORT ? '' : `:${w.port}`}`)),
-        steps('Put the phone on the same Wi-Fi as this PC.', 'In Assay on the phone, tap the price source at the top and choose My PC.', 'Type the code above.'),
+        steps(h('span', null, 'If the phone has no Assay yet: open ', h('b', { class: 'pick-text' }, APP_PAGE), ' on it and tap assay.apk.'), 'Put the phone on the same Wi-Fi as this PC.', 'In Assay on the phone, tap the price source at the top and choose My PC.', 'Type the code above.'),
         h('p', { class: 'note' }, 'Windows may ask whether Python may use your network. Choose Allow, or the phone cannot reach this PC.'),
         h('p', { style: { paddingTop: '10px' } }, near ? `Connected now: ${p.model || 'your phone'}. It shows the prices from ${mkt.feed.name}, like this PC.` : 'No phone is connected right now.'),
       ] : [h('p', { class: 'note' }, 'Your phone then shows the same live prices as this PC, on your home Wi-Fi, while Assay is open here. It also shares your drawings, scripts and market list. Needs Python, like MetaTrader 5 does.')]),

@@ -9,7 +9,7 @@ import { studyInfo } from '../study-host.js';
 import { CANDLES, color } from '../theme.js';
 import { icon, toolIcon } from './icons.js';
 import { dialog, field, choose, toast, confirm, menu, closeMenu } from './overlay.js';
-import { phoneDialog, joinDialog, awayDialog, awayGaps } from './phone.js';
+import { phoneDialog, joinDialog, awayDialog, awayGaps, APP_PAGE } from './phone.js';
 
 const ZONES = [['local', touch ? 'This phone' : 'This computer'], ['UTC', 'UTC'], ['America/New_York', 'New York'], ['America/Chicago', 'Chicago'], ['Europe/London', 'London'], ['Europe/Berlin', 'Frankfurt'], ['Asia/Dubai', 'Dubai'], ['Asia/Karachi', 'Karachi'], ['Asia/Kolkata', 'Mumbai'], ['Asia/Singapore', 'Singapore'], ['Asia/Tokyo', 'Tokyo'], ['Australia/Sydney', 'Sydney']];
 
@@ -63,7 +63,8 @@ export function sourceDialog(app) {
     if (problem) kids.push(h('div', { class: 'outcome bad', style: { marginTop: '10px' } }, h('span', { class: 'grow' }, problem.message), problem.code === 'nopackage' ? h('button', { type: 'button', onclick: install }, 'Run "pip install MetaTrader5"') : null));
     if (!platform.canFetch) {
       const st = platform.installState;
-      kids.push(h('div', { class: 'sect' }, 'Getting live prices'), h('p', null, 'A web page may not read market prices by itself, so live data runs in the desktop version of Assay.'),
+      if (touch) kids.push(h('div', { class: 'sect' }, 'Live prices on a phone'), h('p', null, 'A web page may not read market prices by itself. On an Android phone the Assay app can: open ', h('b', { class: 'pick-text' }, APP_PAGE), ' and tap assay.apk.'));
+      else kids.push(h('div', { class: 'sect' }, 'Getting live prices'), h('p', null, 'A web page may not read market prices by itself, so live data runs in the desktop version of Assay.'),
         st === 'available' ? h('p', { style: { paddingTop: '10px' } }, h('button', { type: 'button', class: 'btn main', onclick: () => platform.install.request().then((r) => { platform.installState = r === 'installed' ? 'installed' : st; draw(); }).catch(() => {}) }, icon('window'), 'Install Assay on this computer'))
           : st === 'installed' ? h('p', { style: { paddingTop: '10px' } }, h('button', { type: 'button', class: 'btn main', onclick: () => platform.install.open?.() }, icon('window'), 'Open the desktop version'))
             : h('ol', { class: 'steps' }, h('li', null, 'Open this page in the Claude desktop app for Windows or Mac.'), h('li', null, 'Choose Install as app from the menu of this artifact.'), h('li', null, 'Open Assay from your apps and pick a price source here.')));
