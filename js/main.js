@@ -291,7 +291,7 @@ class App extends Emitter {
   // The app went to the back or came to the front. In the back only the alerts keep working.
   rest(on) {
     for (const m of [mkt, this.alerts.side]) if (m) { if (on) m.quiet = true; else m.wake(); }
-    if (on) { this.save.flush(); return; }
+    if (on) { this.save.flush(); store.push.flush(); return; }
     this.mindAt = 0; this.readout.draw(); for (const c of this.cells) c.chart.invalidate();
   }
   // What the phone's small permanent note says, and in how many seconds to look again.

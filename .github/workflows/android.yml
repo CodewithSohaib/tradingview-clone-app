@@ -52,7 +52,7 @@ jobs:
         env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
       - name: Keep the pictures and the log
         if: always()
-        run: adb logcat -d > shots/logcat.txt || true
+        run: timeout 40 adb logcat -d > shots/logcat.txt || true
       - name: Send the pictures through the log
         if: always()
         run: |

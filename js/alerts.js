@@ -157,10 +157,12 @@ export class Alerts extends Emitter {
     } catch { /* no sound device */ }
   }
 
-  // Alerts the PC judged while this phone was looking: shown here too.
+  // Alerts the PC judged. The ones from just now ring here too, older ones only show in the list.
   fromPc(list) {
-    for (const x of list) toast(x.note || 'Alert', { title: x.text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(x.market, x.tf) });
-    if (list.length) { if (this.app.prefs.sound !== false) this.ring(); this.unread = (this.unread || 0) + list.length; }
+    const fresh = list.filter((x) => now() - x.at < 120);
+    for (const x of fresh) toast(x.note || 'Alert', { title: x.text, kind: 'alert', label: 'Show chart', ms: 20000, action: () => this.app.show(x.market, x.tf) });
+    if (fresh.length && this.app.prefs.sound !== false) this.ring();
+    this.unread = (this.unread || 0) + list.length;
     this.emit('change');
   }
 
@@ -173,7 +175,7 @@ export class Alerts extends Emitter {
   }
   careNote(pc) {
     if (pc) return `${this.app.link.pc.name} watches this and stays on it when you leave. It has to be on, with Assay open.`;
-    if (platform.phone) return this.app.prefs.bg === false ? 'Checked only while Assay is open on this phone.' : 'This phone keeps checking after you close Assay.';
+    if (platform.phone) return this.app.prefs.bg === false || platform.phone.state.notes !== 'granted' ? 'Checked only while Assay is open on this phone.' : 'This phone keeps checking after you close Assay.';
     return `Alerts work while Assay is open; minimised is fine.${this.app.host?.pushInfo() ? ' They go to your phone too.' : ''}`;
   }
   title(a) {

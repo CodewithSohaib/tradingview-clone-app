@@ -41,7 +41,8 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle old) {
         super.onCreate(null);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 && getIntent().hasExtra("standIn")) {
-            Net.standIn = getIntent().getStringExtra("standIn");
+            String s = getIntent().getStringExtra("standIn");
+            Net.standIn = s == null || s.isEmpty() ? null : s;
             getSharedPreferences("test", MODE_PRIVATE).edit().putString("standIn", Net.standIn).commit();
         }
         Window w = getWindow();
