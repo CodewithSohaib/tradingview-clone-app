@@ -23,6 +23,8 @@ jobs:
           - { name: '11, never updated', api: 30, image: 'system-images;android-30;google_apis;x86_64' }
           - { name: '14', api: 34, image: 'system-images;android-34;google_apis;x86_64' }
           - { name: '16', api: 36, image: 'system-images;android-36;google_apis;x86_64' }
+          - { name: '14 again', api: 34, image: 'system-images;android-34;google_apis;x86_64', more: '-2' }
+          - { name: '16 again', api: 36, image: 'system-images;android-36;google_apis;x86_64', more: '-2' }
     steps:
       - uses: actions/checkout@v5
       - name: Build the app
@@ -49,7 +51,7 @@ jobs:
           code=$(curl -fsS https://f-droid.org/api/v1/packages/io.heckel.ntfy | python3 -c 'import json, sys; print(json.load(sys.stdin)["suggestedVersionCode"])')
           curl -fsS -o ntfy.apk "https://f-droid.org/repo/io.heckel.ntfy_$code.apk" && export ASSAY_NTFY=ntfy.apk || echo 'No ntfy app to test with.'
           node test/android.cjs
-        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}', ASSAY_STEPS: 'opens on|typing|sideways|MetaTrader|outside|ntfy|crashed' }
+        env: { ASSAY_SHOTS: shots, ASSAY_API: '${{ matrix.api }}' }
       - name: Keep the pictures and the log
         if: always()
         run: timeout 40 adb logcat -d > shots/logcat.txt || true
@@ -61,7 +63,7 @@ jobs:
           if [ '${{ matrix.api }}' = 36 ]; then sha256sum assay-unsigned.apk; echo "APK-START"; base64 -w 4000 assay-unsigned.apk; echo "APK-END"; fi
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: 'phone-${{ matrix.api }}', path: shots, retention-days: 7 }
+        with: { name: 'phone-${{ matrix.api }}${{ matrix.more }}', path: shots, retention-days: 7 }
   release:
     name: Signed app
     needs: phone
