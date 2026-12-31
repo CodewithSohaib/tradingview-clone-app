@@ -76,7 +76,7 @@ final class Page {
     private volatile MainActivity screen;
     private volatile boolean away = true;
     private WebView web;
-    private MainActivity known;
+    private ApplicationInfo known;
     private boolean ready, beatDue;
 
     static Page get(Context c) { if (one == null) one = new Page(c.getApplicationContext()); return one; }
@@ -126,13 +126,8 @@ final class Page {
         boolean fresh = web == null;
         screen = a; away = false;
         face.setBaseContext(a);
-        // When the phone changes its colours or wallpaper, Android rebuilds the screen with resources that lack
-        // the WebView's own, and the next list or colour picker of the page would crash. Any new WebView adds them again.
-        look("before", a);
-        if (!fresh && known != a) try { new WebView(a).destroy(); } catch (RuntimeException e) { Log.w("Assay", "WebView resources: " + e); }
-        look("after", a);
-        known = a;
-        if (fresh) make();
+        if (fresh) { make(); known = a.getApplicationInfo(); }
+        mend();
         unhook();
         a.box.addView(web, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.resumeTimers();
@@ -141,15 +136,17 @@ final class Page {
         if (!fresh) { tell("back", "null"); look(a); }
         tell("state", state());
     }
-    private void look(String when, Context a) {
-        String p = WebView.getCurrentWebViewPackage().packageName;
-        StringBuilder s = new StringBuilder(when);
-        for (Context c : new Context[] {a, app, face, web == null ? app : web.getContext()}) {
-            s.append(" | ").append(c.getClass().getSimpleName()).append(' ').append(Integer.toHexString(System.identityHashCode(c.getResources()))).append(" ids");
-            for (String n : new String[] {"style/SelectPopupDialog", "layout/color_picker_dialog_title", "string/color_picker_dialog_title"}) s.append(' ').append(Integer.toHexString(c.getResources().getIdentifier(n, null, p)));
-            s.append(" libs ").append(c.getApplicationInfo().sharedLibraryFiles == null ? 0 : c.getApplicationInfo().sharedLibraryFiles.length);
-        }
-        Log.i("Assay", s.toString());
+    /**
+     * When the phone changes its colours or wallpaper, Android up to 14 gives a running app a new list of
+     * packages and forgets the WebView's in it. The next colour picker or text menu of the page would then
+     * end the app. Making any WebView adds the package again. It happens at any moment, so every touch looks.
+     */
+    void mend() {
+        MainActivity a = screen;
+        ApplicationInfo now = a == null || web == null ? known : a.getApplicationInfo();
+        if (now == known) return;
+        known = now;
+        try { new WebView(a).destroy(); } catch (RuntimeException e) { Log.w("Assay", "WebView resources: " + e); }
     }
     void leave(MainActivity a) {
         if (screen != a || away) return;
@@ -157,7 +154,7 @@ final class Page {
         tell("away", "null");
         main.postDelayed(this::settle, 700);
     }
-    void gone(MainActivity a) { if (screen == a) screen = null; if (known == a) known = null; }
+    void gone(MainActivity a) { if (screen == a) screen = null; }
     /** Out of sight. An attached page would count as hidden and be slowed down, a detached one keeps its pace. */
     void settle() {
         if (!away || web == null) return;

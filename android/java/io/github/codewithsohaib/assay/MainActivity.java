@@ -15,6 +15,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -108,6 +110,8 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() { super.onStop(); if (usable) Page.get(this).leave(this); }
     @Override protected void onDestroy() { super.onDestroy(); if (usable) Page.get(this).gone(this); }
     @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); if (usable) Page.get(this).look(this); }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { if (usable && e.getActionMasked() == MotionEvent.ACTION_DOWN) Page.get(this).mend(); return super.dispatchTouchEvent(e); }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { if (usable && e.getAction() == KeyEvent.ACTION_DOWN) Page.get(this).mend(); return super.dispatchKeyEvent(e); }
     @Override public void onBackPressed() { if (usable) Page.get(this).back(() -> moveTaskToBack(true)); else super.onBackPressed(); }
 
     /** The strip behind the phone's own buttons takes the colour of the page. */
