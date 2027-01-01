@@ -1,0 +1,13 @@
+market,minutes,strategy,data_from,chosen_until,trades_before,win_before,net_bps_before,random_entry_win,trades_after,win_after,net_bps_after
+GOLD,1,Larry Williams volatility breakout 0.5 | with EMA 50 vs 200 | TP 2 SL 10 | short only,2025-01-02,2026-07-01,310,84.8,6.51,76.9,133,79.7,-1.63
+GOLD,5,round number (50) break | with EMA 200 + New York morning | TP 2 SL 10 | long+short,2025-01-02,2026-07-01,308,81.5,14.78,72.8,112,67.9,-4.74
+GOLD,15,day direction at 13:00 [REVERSED] | day range over normal | TP 0.5 SL 1.5 | long only,2025-01-02,2026-07-01,70,84.3,10.2,69.3,23,60.9,-8.99
+GOLD,30,day direction at 13:00 [REVERSED] | day range over normal | TP 0.5 SL 1.5 | long only,2025-01-02,2026-07-01,70,84.3,13.94,69.3,23,60.9,-1.72
+US100,1,TA-Lib xsidegap3methods [REVERSED] | day range over normal | TP 1 SL 6 | long+short,2026-09-25,2026-12-08,136,95.6,7.35,82.1,24,91.7,5.71
+US100,5,"piercing / dark cloud | lunch 11:30-13:30 | half 0.5, TP 2 SL 1.5 BE | long+short",2026-07-01,2026-11-16,47,93.6,6.87,64.6,19,78.9,0.39
+US100,15,Woodie pivot bounce | against stochastic above 50 | until close past SMA 20 SL 3 | long+short,2026-07-01,2026-11-16,88,80.7,11.67,55.9,23,43.5,-27.16
+US100,30,NR7 breakout | with price vs EMA 600 | TP 0.75 SL 2 | short only,2026-07-01,2026-11-16,102,83.3,11.42,69.7,44,72.7,2.63
+US500,1,cash VWAP cross | with prior day up | TP 1.5 SL 6 | long+short,2026-09-28,2026-12-08,129,86.0,4.99,74.1,32,75.0,-2.17
+US500,5,round number break [REVERSED] | squeeze on | TP 1 SL 4 | long+short,2026-07-08,2026-11-17,55,90.9,7.1,69.0,26,80.8,0.19
+US500,15,TA-Lib separatinglines [REVERSED] | against daily trend | until close past SMA 5 SL 3 | long+short,2026-07-08,2026-11-17,51,84.3,5.36,54.0,10,60.0,4.76
+US500,30,TA-Lib hikkake | volume above average | TP 0.75 SL 2 | short only,2026-07-08,2026-11-17,45,88.9,8.52,65.9,19,68.4,-0.35
